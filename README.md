@@ -64,55 +64,39 @@ npm start
 
 Buka browser dan akses: **http://localhost:3000**
 
-#### Auto-Run Otomatis saat Windows Booting (Opsional)
+#### Pengaturan Mode Otomatis atau Manual di Windows (Opsional)
 
-Jika ingin Remindo Tools langsung menyala otomatis setiap kali komputer/laptop Windows selesai booting, pilih salah satu cara berikut:
-
-**Cara A — Paling Mudah (Folder Startup, tampil jendela CMD):**
-1. Tekan **`Win + R`**, ketik `shell:startup`, lalu tekan **Enter**.
-2. Klik kanan file `start.bat` (atau `run.bat`) di folder project → **Create shortcut**.
-3. Pindahkan shortcut tersebut ke dalam folder *Startup* yang terbuka tadi.
-
-**Cara B — Background Silent (Tanpa Jendela CMD Muncul):**
-1. Di dalam folder project, buat file baru bernama `start-silent.vbs` dengan isi:
-   ```vbscript
-   Set WshShell = CreateObject("WScript.Shell")
-   WshShell.CurrentDirectory = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
-   WshShell.Run "cmd /c start.bat", 0, False
-   ```
-2. Buat shortcut dari `start-silent.vbs`, lalu pindahkan shortcut tersebut ke folder `shell:startup` (tekan `Win + R` → `shell:startup`).
-3. Untuk menghentikan server yang berjalan di background, buka **Task Manager** → akhiri proses `Node.js JavaScript Runtime` (atau jalankan `run.bat`).
+Di Windows, Anda bebas memilih ingin berjalan **otomatis saat booting** atau **manual**:
+- **Cara Praktis:** Klik 2x file **`setup-windows-autorun.bat`** lalu pilih:
+  - **`[1]`** Otomatis saat Windows booting (silent di background, tanpa jendela CMD)
+  - **`[2]`** Otomatis saat Windows booting (tampil jendela CMD)
+  - **`[3]`** Mode Manual saja (menghapus auto-run; jalankan `start.bat` / `run.bat` saat dibutuhkan)
 
 ---
 
-### 2. Install di Linux / macOS (Local)
+### 2. Install di Linux / macOS (Otomatis Berjalan saat Booting)
 
+**Cara Otomatis di Linux Server/Desktop (Auto-Start via `systemd`):**
 ```bash
 # 1. Clone repository
 git clone https://github.com/<USERNAME>/<NAMA-REPO>.git
 cd <NAMA-REPO>
 
-# 2. Beri izin eksekusi pada script launcher (opsional)
-chmod +x start.sh
+# 2. Jalankan installer otomatis (install npm + aktifkan auto-start saat Linux booting)
+chmod +x install-linux.sh start.sh start-cloudflare.sh
+./install-linux.sh
+```
 
-# 3. Jalankan (otomatis install dependencies & menyalin Database.example.xlsx jika belum ada)
+Perintah manajemen service Linux:
+```bash
+sudo systemctl status remindo-tools    # cek status
+sudo systemctl restart remindo-tools   # restart setelah update / ubah .env
+sudo journalctl -u remindo-tools -f    # lihat log realtime
+```
+
+**Atau jalankan manual (Linux / macOS):**
+```bash
 ./start.sh
-```
-
-Atau jalankan secara manual:
-```bash
-npm install
-cp Database/Database.example.xlsx Database/Database.xlsx
-cp .env.example .env
-npm start
-```
-
-#### Menjalankan di Background pada Linux Server (Opsional dengan PM2)
-```bash
-npm install -g pm2
-pm2 start server.cjs --name remindo-tools
-pm2 save
-pm2 startup
 ```
 
 #### Cara Mengganti File Database & Load Otomatis di Linux
