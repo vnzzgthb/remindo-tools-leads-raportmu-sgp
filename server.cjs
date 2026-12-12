@@ -1,0 +1,1030 @@
+require('dotenv').config();
+const express = require('express');
+const fileUpload = require('express-fileupload');
+const cors = require('cors');
+const { readFileSync, writeFileSync, existsSync, mkdirSync } = require('fs');
+const { join } = require('path');
+const cron = require('node-cron');
+const XLSX = require('xlsx');
+const path = require('path');
+const { createRequire } = require('module');
+
+// Initialize Express APP FIRST
+const app = express();
+
+// Data store (supports optional DATA_DIR env for Docker volumes; defaults to project root)
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : __dirname;
+if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
+const DATA_FILE = join(DATA_DIR, 'data.json');
+const LOGS_FILE = join(DATA_DIR, 'send-logs.json');
+
+// Load templates from file
+let customTemplates = {};
+let defaultTemplates = { overdue: null, sulit: null, leads: null, jatuhtemro: null, hariini: null, broadcast: null };
+
+const SEED_TEMPLATES = {
+  t_overdue_default: {
+    name: 'Default Overdue',
+    category: 'overdue',
+    text: 'Halo {nama},\n\nTagihan pinjaman Anda saat ini sudah melewati jatuh tempo. Mohon segera lakukan pembayaran untuk menghindari denda keterlambatan.\n\nJika sudah membayar, abaikan pesan ini. Terima kasih.\n\n- Tim Koleksi'
+  },
+  t_sulit_default: {
+    name: 'Default Sulit Koleksi',
+    category: 'sulit',
+    text: 'Halo {nama},\n\nKami dari tim koleksi ingin menawarkan solusi pembayaran tagihan Anda. Silakan hubungi kami untuk diskusi restrukturisasi yang lebih fleksibel.\n\nTerima kasih atas kerja samanya.'
+  },
+  t_leads_default: {
+    name: 'Default Leads',
+    category: 'leads',
+    text: 'Halo {nama},\n\nKami informasikan produk pinjaman {produk} dengan limit hingga Rp {limit} khusus untuk Anda. Proses cepat & mudah!\n\nMinat konsultasi gratis? Balas pesan ini ya.'
+  },
+  t_jatuhtemro_default: {
+    name: 'Default Jatuh Tempo H+3',
+    category: 'jatuhtemro',
+    text: 'Halo {nama},\n\nPengingat jatuh tempo angsuran {produk} Anda akan tiba pada tanggal {tgl}. Mohon siapkan pembayaran agar tidak terjadi keterlambatan.\n\nTerima kasih.\n\n- Tim Koleksi'
+  },
+  t_hariini_default: {
+    name: 'Default Jatuh Tempo Hari Ini',
+    category: 'hariini',
+    text: 'Halo {nama},\n\nPengingat: angsuran {produk} Anda jatuh tempo HARI INI ({tgl}). Mohon segera lakukan pembayaran agar tidak terkena denda keterlambatan.\n\nTerima kasih.\n\n- Tim Koleksi'
+  }
+};
+
+function ensureSeedTemplates() {
+  let added = false;
+  for (const [id, tmpl] of Object.entries(SEED_TEMPLATES)) {
+    if (!customTemplates[id]) {
+      customTemplates[id] = { ...tmpl };
+      added = true;
+    }
+  }
+  // Set defaults if none set
+  if (!defaultTemplates.overdue) defaultTemplates.overdue = 't_overdue_default';
+  if (!defaultTemplates.sulit) defaultTemplates.sulit = 't_sulit_default';
+  if (!defaultTemplates.leads) defaultTemplates.leads = 't_leads_default';
+  if (!defaultTemplates.jatuhtemro) defaultTemplates.jatuhtemro = 't_jatuhtemro_default';
+  if (!defaultTemplates.hariini) defaultTemplates.hariini = 't_hariini_default';
+  if (added) saveTemplates();
+}
+
+function loadTemplates() {
+  try {
+    const data = loadData();
+    if (data.templates) {
+      customTemplates = data.templates;
+    }
+    if (data.defaultTemplates) {
+      defaultTemplates = { ...defaultTemplates, ...data.defaultTemplates };
+    }
+    ensureSeedTemplates();
+  } catch (e) {
+    console.error('Failed to load templates:', e);
+  }
+}
+
+// Save templates to file
+function saveTemplates() {
+  try {
+    const data = loadData();
+    data.templates = customTemplates;
+    data.defaultTemplates = defaultTemplates;
+    saveData(data);
+  } catch (e) {
+    console.error('Failed to save templates:', e);
+  }
+}
+
+// Load settings from file
+let settings = {};
+function loadSettings() {
+  try {
+    const data = loadData();
+    settings = data.settings || { messageDelay: 1000, retryCount: 3 };
+  } catch (e) {
+    console.error('Failed to load settings:', e);
+    settings = { messageDelay: 1000, retryCount: 3 };
+  }
+  return settings;
+}
+
+// Save settings to file
+function saveSettings(settingsData) {
+  try {
+    const data = loadData();
+    data.settings = { ...data.settings, ...settingsData };
+    saveData(data);
+  } catch (e) {
+    console.error('Failed to save settings:', e);
+  }
+}
+
+function getDefaultData() {
+  return {
+    debitur: [],
+    leads: [],
+    customers: [],
+    bills: [],
+    messages: [],
+    templates: {},
+    defaultTemplates: { overdue: null, sulit: null, leads: null, jatuhtemro: null, hariini: null, broadcast: null },
+    settings: { messageDelay: 3, randomJitter: 0, rowsPerPage: 15, confirmBulk: true, autoRefreshOnTab: false }
+  };
+}
+
+function loadData() {
+  if (existsSync(DATA_FILE)) {
+    return JSON.parse(readFileSync(DATA_FILE, 'utf8'));
+  }
+  return getDefaultData();
+}
+
+function saveData(data) {
+  writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+}
+
+function loadLogs() {
+  if (existsSync(LOGS_FILE)) {
+    return JSON.parse(readFileSync(LOGS_FILE, 'utf8'));
+  }
+  return [];
+}
+
+function saveLogs(logs) {
+  writeFileSync(LOGS_FILE, JSON.stringify(logs.slice(-500), null, 2));
+}
+
+function addLog(text, type = 'info', detail = '') {
+  const log = {
+    id: Date.now(),
+    timestamp: new Date().toISOString(),
+    type, // 'info', 'success', 'warning', 'error'
+    text,
+    detail
+  };
+  const logs = loadLogs();
+  logs.push(log);
+  saveLogs(logs);
+  console.log(`[${type.toUpperCase()}] ${text}${detail ? ' - ' + detail : ''}`);
+  return log;
+}
+
+// Initialize data
+if (!existsSync(DATA_FILE)) {
+  saveData(getDefaultData());
+}
+
+// Follow-up logs for success metrics
+const followUpLogs = [];
+
+// WhatsApp service
+const waService = require('./wa-service.cjs');
+
+// Initialize Express middleware
+app.use(cors());
+app.use(express.json());
+app.use(fileUpload());
+app.use(express.static(join(__dirname, 'public')));
+
+// Cron job for overdue bill checks
+async function checkOverdueBills() {
+  const data = loadData();
+  const now = new Date();
+
+  for (const bill of data.bills) {
+    if (!bill.active) continue;
+
+    const customer = data.customers.find(c => c.id === bill.customerId);
+    if (!customer) continue;
+
+    const dueDate = new Date(bill.dueDate);
+    const daysDiff = Math.floor((dueDate - now) / (1000 * 60 * 60 * 24));
+
+    // Send reminder if within +/-3 days and not already sent
+    if (bill.status !== 'sent' && daysDiff >= -3 && daysDiff <= 3) {
+      try {
+        const message = `Halo ${customer.name}, tagihan Anda sebesar Rp ${customer.amount} jatuh tempo pada ${bill.dueDate}. Mohon segera lakukan pembayaran.`;
+        await waService.sendMessage(customer.phone, message);
+
+        // Update bill status
+        bill.status = 'sent';
+        bill.sentAt = new Date().toISOString();
+        saveData(data);
+
+        // Log reminder
+        followUpLogs.push({
+          customerId: customer.id,
+          customerName: customer.name,
+          amName: customer.name_mks,
+          phone: customer.phone,
+          message: message,
+          status: 'sent',
+          timestamp: new Date().toISOString(),
+          success: true
+        });
+
+        console.log(`✅ Tagihan kirim ke ${customer.name} (${customer.phone})`);
+      } catch (err) {
+        console.error(`❌ Gagal kirim tagihan ke ${customer.name}: ${err.message}`);
+      }
+    }
+  }
+}
+
+// Initialize WhatsApp service
+let whatsappClient = null;
+
+async function initializeWhatsApp() {
+  try {
+    whatsappClient = await waService.initWhatsApp();
+    console.log('✅ WhatsApp service initialized');
+    return true;
+  } catch (err) {
+    console.error('❌ Failed to initialize WhatsApp:', err.message);
+    return false;
+  }
+}
+
+// Routes
+app.get('/api/status', (req, res) => {
+  res.json({ 
+    status: 'running', 
+    timestamp: new Date(),
+    whatsapp: waService.isConnected()
+  });
+});
+
+// Upload Excel data
+app.post('/api/upload-excel', (req, res) => {
+  try {
+    if (!req.files || !req.files.file) {
+      return res.status(400).json({ error: 'No file uploaded' });
+    }
+
+    const file = req.files.file;
+    const workbook = XLSX.read(file.data, { type: 'buffer' });
+    const sheetName = workbook.SheetNames[0];
+    const sheet = workbook.Sheets[sheetName];
+    const data = XLSX.utils.sheet_to_json(sheet);
+
+    const customers = data.map((row, idx) => ({
+      id: idx + 1,
+      name: row.Nama || row.nama || '',
+      phone: String(row.Nomor || row.nomor || row.Phone || '').replace(/\D/g, ''),
+      amount: row.Nominal || row.nominal || 0,
+      dueDate: row['Jatuh Tempo'] || row['jatuh tempo'] || row.DueDate || '',
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    })).filter(c => c.phone && c.name);
+
+    const data_store = loadData();
+    data_store.customers = customers;
+    saveData(data_store);
+
+    res.json({ 
+      success: true, 
+      count: customers.length,
+      customers 
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get customers
+app.get('/api/customers', (req, res) => {
+  const data = loadData();
+  res.json(data.customers);
+});
+
+// Send manual message
+app.post('/api/send-message', async (req, res) => {
+  try {
+    const { customerId, message } = req.body;
+    const data = loadData();
+    const customer = data.customers.find(c => c.id == customerId);
+
+    if (!customer) {
+      return res.status(404).json({ error: 'Customer not found' });
+    }
+
+    let sendResult = 'queued';
+    let success = false;
+
+    if (waService.isConnected()) {
+      try {
+        success = await waService.sendMessage(customer.phone, message);
+        sendResult = success ? 'sent' : 'failed';
+      } catch (e) {
+        sendResult = 'failed: ' + e.message;
+      }
+    }
+
+    // Log message
+    data.messages.push({
+      id: Date.now(),
+      customerId,
+      customerName: customer.name,
+      phone: customer.phone,
+      message,
+      status: sendResult,
+      sentAt: new Date().toISOString()
+    });
+    saveData(data);
+
+    // Log to followUpLogs
+    followUpLogs.push({
+      customerId: customer.id,
+      customerName: customer.name,
+      amName: customer.name_mks,
+      phone: customer.phone,
+      message: message,
+      status: sendResult,
+      timestamp: new Date().toISOString(),
+      success: success
+    });
+
+    res.json({ 
+      success: true, 
+      message: `Message status: ${sendResult}`,
+      phone: customer.phone,
+      success: success
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Send bulk messages
+app.post('/api/send-bulk', async (req, res) => {
+  try {
+    const { template, customerIds } = req.body;
+    const data = loadData();
+
+    const results = [];
+    for (const id of customerIds) {
+      const customer = data.customers.find(c => c.id == id);
+      if (!customer) continue;
+
+      let success = false;
+      let sendResult = 'queued';
+
+      if (waService.isConnected()) {
+        try {
+          success = await waService.sendMessage(customer.phone, template);
+          sendResult = success ? 'sent' : 'failed';
+        } catch (e) {
+          sendResult = 'failed: ' + e.message;
+        }
+      }
+
+      // Log each message
+      followUpLogs.push({
+        customerId: customer.id,
+        customerName: customer.name,
+        amName: customer.name_mks,
+        phone: customer.phone,
+        message: template,
+        status: sendResult,
+        timestamp: new Date().toISOString(),
+        success: success
+      });
+
+      results.push({
+        customerId: id,
+        customerName: customer.name,
+        success: success,
+        message: template,
+        phone: customer.phone,
+        timestamp: new Date().toISOString(),
+        success: success
+      });
+    }
+
+    saveData(data);
+
+    res.json({ 
+      success: true, 
+      count: results.length,
+      messages: results
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get messages
+app.get('/api/messages', (req, res) => {
+  const data = loadData();
+  res.json(data.messages.slice(-100));
+});
+
+// Delete specific messages by ids
+app.post('/api/messages/delete', (req, res) => {
+  try {
+    const { ids } = req.body || {};
+    if (!Array.isArray(ids) || !ids.length) {
+      return res.status(400).json({ error: 'ids array wajib diisi' });
+    }
+    const idSet = new Set(ids.map(String));
+    const data = loadData();
+    const before = data.messages.length;
+    data.messages = data.messages.filter(m => !idSet.has(String(m.id)));
+    const removed = before - data.messages.length;
+    saveData(data);
+    // Also remove from send-logs
+    try {
+      const logs = loadLogs();
+      saveLogs(logs.filter(l => !idSet.has(String(l.id))));
+    } catch (e) {}
+    res.json({ success: true, removed });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Schedule bill reminder
+app.post('/api/schedule-bill', (req, res) => {
+  try {
+    const { customerId, template } = req.body;
+    const data = loadData();
+    const customer = data.customers.find(c => c.id == customerId);
+
+    if (!customer) {
+      return res.status(404).json({ error: 'Customer not found' });
+    }
+
+    data.bills.push({
+      id: Date.now(),
+      customerId,
+      customerName: customer.name,
+      phone: customer.phone,
+      dueDate: customer.dueDate,
+      template: template || 'Halo {nama}, tagihan Anda sebesar Rp {nominal} jatuh tempo pada {jatuh_tempo}. Mohon segera lakukan pembayaran.',
+      active: true,
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    });
+    saveData(data);
+
+    res.json({ success: true, bill: data.bills[data.bills.length - 1] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get bills
+app.get('/api/bills', (req, res) => {
+  const data = loadData();
+  res.json(data.bills);
+});
+
+// API endpoint to get QR code
+app.get('/api/qr-code', (req, res) => {
+  const qr = waService.getQRCode();
+  if (qr) {
+    res.json({ qrText: qr });
+  } else {
+    res.json({ qrText: null, status: waService.isConnected() ? 'connected' : 'waiting' });
+  }
+});
+
+// Hourly cron job for bill check
+cron.schedule('0 * * * *', async () => {
+  console.log('⏰ Running automated due date check...');
+  await checkOverdueBills();
+}, {
+  timezone: "Asia/Jakarta"
+});
+
+console.log('Server starting...');
+initializeWhatsApp().then(() => {
+  console.log('WhatsApp service ready');
+  // Load templates and settings
+  loadTemplates();
+  loadSettings();
+  const PORT = process.env.PORT || 3000;
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server running at http://0.0.0.0:${PORT}`);
+  });
+});
+
+// Follow-up stats route
+function getFollowUpStats() {
+  const stats = {};
+  followUpLogs.forEach(log => {
+    const am = log.amName;
+    if (!stats[am]) {
+      stats[am] = { total: 0, success: 0 };
+    }
+    stats[am].total++;
+    if (log.success) {
+      stats[am].success++;
+    }
+  });
+
+  return Object.entries(stats).map(([am, data]) => ({
+    am,
+    total: data.total,
+    successRate: (data.success / data.total * 100).toFixed(2)
+  }));
+}
+
+app.get('/api/followup-stats', (req, res) => {
+  try {
+    const stats = getFollowUpStats();
+    res.json(stats);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Auto-load database dari folder Database (Database/Database.xlsx)
+app.post('/api/upload-database-auto', (req, res) => {
+  try {
+    const dbPath = join(__dirname, 'Database', 'Database.xlsx');
+    
+    if (!existsSync(dbPath)) {
+      return res.status(404).json({ error: 'File Database.xlsx tidak ditemukan di folder Database' });
+    }
+    
+    const workbook = XLSX.readFile(dbPath);
+    
+    // Sheet 1: Data (Debitur)
+    const dataSheet = workbook.Sheets['Data'];
+    let debitur = XLSX.utils.sheet_to_json(dataSheet);
+    
+    // Sheet 2: Leads
+    const leadsSheet = workbook.Sheets['Leads'];
+    const leads = XLSX.utils.sheet_to_json(leadsSheet);
+    
+    // Enrich debitur dengan field yang hilang
+    debitur = debitur.map((d, idx) => ({
+      ...d,
+      _id: idx,
+      hr_tgg: Number(d['Hari Tertanggung'] ?? d.hr_tgg ?? 0) || 0,
+      CU_HPNO: waService.formatPhone(d.CU_HPNO || d['No HP'] || d.nomor || ''),
+      total_tgg: Number(d.total_tgg ?? d.tunggakan ?? d['Total Tunggakan'] ?? 0) || 0,
+      Easy_Coll: d.Easy_Coll || d.easy_coll || 'Ya'
+    }));
+    
+    // Enrich leads
+    const enrichedLeads = leads.map((l, idx) => ({
+      ...l,
+      _id: idx,
+      'No HP': waService.formatPhone(l['No HP'] || l['Nomor HP'] || l.nomor || ''),
+      'Max Limit Eligible_1': Number(l['Max Limit Eligible_1'] ?? 0) || 0
+    }));
+    
+    // Store in data.json
+    const dataStore = loadData();
+    dataStore.debitur = debitur;
+    dataStore.leads = enrichedLeads;
+    saveData(dataStore);
+    
+    res.json({
+      success: true,
+      data: {
+        debitur: debitur,
+        leads: enrichedLeads
+      },
+      message: `Loaded ${debitur.length} debitur & ${enrichedLeads.length} leads`
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Manual upload Excel
+app.post('/api/upload-excel-manual', (req, res) => {
+  try {
+    if (!req.files || !req.files.file) {
+      return res.status(400).json({ error: 'No file uploaded' });
+    }
+
+    const file = req.files.file;
+    const workbook = XLSX.read(file.data, { type: 'buffer' });
+    
+    const dataSheet = workbook.Sheets['Data'] || workbook.Sheets[workbook.SheetNames[0]];
+    const leadsSheet = workbook.Sheets['Leads'] || workbook.Sheets[workbook.SheetNames[1]];
+    
+    let debitur = XLSX.utils.sheet_to_json(dataSheet);
+    const leads = leadsSheet ? XLSX.utils.sheet_to_json(leadsSheet) : [];
+    
+    // Enrich debitur
+    debitur = debitur.map((d, idx) => ({
+      ...d,
+      _id: idx,
+      hr_tgg: parseInt(d['Hari Tertanggung'] || d.hr_tgg || 0) || 0,
+      CU_HPNO: waService.formatPhone(d.CU_HPNO || d['No HP'] || d.nomor || ''),
+      total_tgg: parseInt(d.total_tgg || d.tunggakan || d['Total Tunggakan'] || 0) || 0,
+      Easy_Coll: d.Easy_Coll || d.easy_coll || 'Ya'
+    }));
+    
+    // Enrich leads
+    const enrichedLeads = leads.map((l, idx) => ({
+      ...l,
+      _id: idx,
+      'No HP': waService.formatPhone(l['No HP'] || l['Nomor HP'] || l.nomor || ''),
+      'Max Limit Eligible_1': parseInt(l['Max Limit Eligible_1'] || 0) || 0
+    }));
+    
+    const dataStore = loadData();
+    dataStore.debitur = debitur;
+    dataStore.leads = enrichedLeads;
+    saveData(dataStore);
+    
+    res.json({
+      success: true,
+      data: { debitur, leads: enrichedLeads },
+      message: `Uploaded ${debitur.length} debitur & ${enrichedLeads.length} leads`
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get send logs
+app.get('/api/send-logs', (req, res) => {
+  try {
+    const logs = loadLogs();
+    res.json({ logs: logs.slice(-100) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Broadcast Excel - extract phone numbers from uploaded Excel file
+app.post('/api/broadcast-excel', (req, res) => {
+  try {
+    if (!req.files || !req.files.file) {
+      return res.status(400).json({ error: 'No file uploaded' });
+    }
+    const file = req.files.file;
+    const workbook = XLSX.read(file.data, { type: 'buffer' });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+    const nums = [];
+    rows.forEach((r, i) => {
+      // check first 3 columns for a phone-like value
+      for (let c = 0; c < Math.min(3, r.length); c++) {
+        let v = String(r[c] || '').trim();
+        if (!v) continue;
+        const digits = v.replace(/\D/g, '');
+        if (digits.length >= 9 && digits.length <= 15) {
+          nums.push(waService.formatPhone(v));
+          break;
+        }
+      }
+    });
+    res.json({ success: true, numbers: nums, count: nums.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get template list
+app.get('/api/templates', (req, res) => {
+  try {
+    const templates = customTemplates || {};
+    res.json({ templates, defaultTemplates });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Set default template per category
+app.post('/api/templates/default', (req, res) => {
+  try {
+    const { category, id } = req.body;
+    if (!category || !id) {
+      return res.status(400).json({ error: 'Category dan id template wajib diisi' });
+    }
+    if (!['overdue', 'sulit', 'leads', 'broadcast', 'jatuhtemro', 'hariini'].includes(category)) {
+      return res.status(400).json({ error: 'Category tidak valid' });
+    }
+    if (!customTemplates[id]) {
+      return res.status(404).json({ error: 'Template tidak ditemukan' });
+    }
+    if (customTemplates[id].category !== category) {
+      return res.status(400).json({ error: `Template bukan kategori ${category}` });
+    }
+    defaultTemplates[category] = id;
+    saveTemplates();
+    res.json({ success: true, defaultTemplates });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Save template
+app.post('/api/templates', (req, res) => {
+  try {
+    const { name, category, text } = req.body;
+    
+    if (!name || !text) {
+      return res.status(400).json({ error: 'Nama dan teks template wajib diisi' });
+    }
+    
+    const id = Date.now().toString();
+    customTemplates[id] = { name, category, text };
+    saveTemplates();
+    
+    res.json({ success: true, id, message: `Template "${name}" tersimpan` });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Delete template
+app.delete('/api/templates/:id', (req, res) => {
+  try {
+    const id = req.params.id;
+    if (customTemplates[id]) {
+      delete customTemplates[id];
+      saveTemplates();
+      res.json({ success: true });
+    } else {
+      res.status(404).json({ error: 'Template tidak ditemukan' });
+    }
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Update template
+app.put('/api/templates/:id', (req, res) => {
+  try {
+    const id = req.params.id;
+    const { name, text } = req.body;
+    
+    if (!name || !text) {
+      return res.status(400).json({ error: 'Nama dan teks template wajib diisi' });
+    }
+    
+    customTemplates[id] = { ...customTemplates[id], name, text };
+    saveTemplates();
+    
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get settings
+app.get('/api/settings', (req, res) => {
+  try {
+    const data = loadSettings();
+    res.json({
+      messageDelay: data.messageDelay || 3,
+      randomJitter: data.randomJitter ?? 2,
+      rowsPerPage: data.rowsPerPage || 15,
+      waPollSec: data.waPollSec || 10,
+      confirmBulk: data.confirmBulk !== false,
+      autoRefreshOnTab: data.autoRefreshOnTab === true
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Save settings
+app.post('/api/settings', (req, res) => {
+  try {
+    const { messageDelay, randomJitter, rowsPerPage, waPollSec, confirmBulk, autoRefreshOnTab } = req.body;
+    if (messageDelay !== undefined && (typeof messageDelay !== 'number' || messageDelay < 1)) {
+      return res.status(400).json({ error: 'Message delay harus berupa angka positif (>= 1)' });
+    }
+    const patch = {};
+    if (messageDelay !== undefined) patch.messageDelay = messageDelay;
+    if (randomJitter !== undefined) patch.randomJitter = Math.max(0, Number(randomJitter) || 0);
+    if (rowsPerPage !== undefined) patch.rowsPerPage = Math.max(10, Math.min(200, Number(rowsPerPage) || 15));
+    if (waPollSec !== undefined) patch.waPollSec = Math.max(3, Math.min(120, Number(waPollSec) || 10));
+    if (confirmBulk !== undefined) patch.confirmBulk = Boolean(confirmBulk);
+    if (autoRefreshOnTab !== undefined) patch.autoRefreshOnTab = Boolean(autoRefreshOnTab);
+    saveSettings(patch);
+    res.json({ success: true, settings: loadSettings() });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get bot account info
+app.get('/api/bot-info', (req, res) => {
+  try {
+    const myNumber = waService.getMyNumber();
+    const status = waService.getConnectionStatus();
+    const isConnected = waService.isConnected();
+    res.json({
+      botNumber: myNumber || 'Belum login',
+      status,
+      isConnected,
+      timestamp: new Date().toISOString()
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Clear logs & message history
+app.post('/api/clear-logs', (req, res) => {
+  try {
+    saveLogs([]);
+    const dataStore = loadData();
+    dataStore.messages = [];
+    saveData(dataStore);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/clear-messages', (req, res) => {
+  try {
+    const dataStore = loadData();
+    dataStore.messages = [];
+    saveData(dataStore);
+    saveLogs([]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Send message directly (no customer lookup)
+app.post('/api/send-message-direct', async (req, res) => {
+  try {
+    const { phone, message, name } = req.body;
+    
+    if (!phone || !message) {
+      addLog('Validasi gagal', 'error', `Phone: ${phone}, Message: ${message ? 'ada' : 'kosong'}`);
+      return res.status(400).json({ error: 'Phone and message required', success: false });
+    }
+    
+    addLog(`Memulai kirim ke ${name || phone}`, 'info', 'WhatsApp');
+    
+    let success = false;
+    let status = 'queued';
+    let errorMsg = '';
+    let notRegistered = false;
+    
+    if (waService.isConnected()) {
+      try {
+        // Step 1: Check jika nomor aktif di WhatsApp
+        addLog(`Cek keaktifan nomor ${phone}...`, 'info', name);
+        const checkResult = await waService.checkNumberActive(phone);
+        
+        if (!checkResult.exists) {
+          // Nomor tidak aktif / tidak terdaftar
+          notRegistered = true;
+          status = 'not_registered';
+          errorMsg = checkResult.reason || 'Nomor tidak terdaftar di WhatsApp';
+          addLog(`⏭️ SKIP: Nomor tidak aktif`, 'warning', `${name} (${phone}) - ${errorMsg}`);
+        } else {
+          // Nomor aktif, lanjut kirim
+          const result = await waService.sendMessage(phone, message);
+          success = result.success;
+          status = success ? 'sent' : 'failed';
+          errorMsg = result.error || '';
+          
+          if (success) {
+            addLog(`✅ Terkirim ke ${name || checkResult.clean}`, 'success', message.substring(0, 50));
+          } else {
+            addLog(`❌ Gagal ke ${name || checkResult.clean}`, 'error', errorMsg);
+          }
+        }
+      } catch (e) {
+        status = 'failed';
+        errorMsg = e.message;
+        addLog(`❌ Error kirim ke ${name || phone}`, 'error', e.message);
+      }
+    } else {
+      status = 'disconnected';
+      errorMsg = 'WhatsApp not connected';
+      addLog(`❌ WhatsApp tidak terhubung`, 'warning', 'Status: ' + waService.getConnectionStatus());
+    }
+    
+    // Log message
+    const dataStore = loadData();
+    dataStore.messages = dataStore.messages || [];
+    dataStore.messages.push({
+      id: Date.now(),
+      phone,
+      name: name || 'Unknown',
+      message,
+      status,
+      error: errorMsg,
+      notRegistered,
+      sentAt: new Date().toISOString()
+    });
+    
+    // Keep last 500 messages only
+    if (dataStore.messages.length > 500) {
+      dataStore.messages = dataStore.messages.slice(-500);
+    }
+    
+    saveData(dataStore);
+    
+    res.json({ success, status, phone, error: errorMsg, notRegistered });
+  } catch (err) {
+    addLog(`❌ Server error`, 'error', err.message);
+    res.status(500).json({ error: err.message, success: false });
+  }
+});
+
+// Get stored debitur + leads
+app.get('/api/database', (req, res) => {
+  try {
+    const dataStore = loadData();
+    res.json({
+      debitur: dataStore.debitur || [],
+      leads: dataStore.leads || []
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get bot account info
+app.get('/api/bot-info', (req, res) => {
+  try {
+    const myNumber = waService.getMyNumber();
+    const status = waService.getConnectionStatus();
+    const isConnected = waService.isConnected();
+    res.json({
+      botNumber: myNumber || 'Belum login',
+      status,
+      isConnected,
+      timestamp: new Date().toISOString()
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Reset WhatsApp connection
+app.post('/api/reset-whatsapp', async (req, res) => {
+  try {
+    const success = await waService.resetWhatsApp();
+    res.json({ success, message: success ? 'WhatsApp reset & generating new QR' : 'Reset failed' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get current database stats
+app.get('/api/database-stats', (req, res) => {
+  try {
+    const dataStore = loadData();
+    const debitur = dataStore.debitur || [];
+    const leads = dataStore.leads || [];
+    
+    const overdue = debitur.filter(d => parseInt(d.hr_tgg) > 0).length;
+    const sulit = debitur.filter(d => d.Kecukupan_Saldo === 'Saldo Kurang').length;
+    const leadsNoConsent = leads.filter(l => !l.Consent || l.Consent.includes('Belum')).length;
+    
+    res.json({
+      totalDebitur: debitur.length,
+      totalLeads: leads.length,
+      overdue,
+      sulitKoleksi: sulit,
+      leadsNoConsent
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Parse Excel/CSV for Broadcast phone numbers (downward or comma-separated)
+app.post('/api/parse-broadcast-excel', (req, res) => {
+  try {
+    if (!req.files || !req.files.file) {
+      return res.status(400).json({ error: 'File Excel tidak ditemukan' });
+    }
+    const wb = XLSX.read(req.files.file.data, { type: 'buffer' });
+    const seen = new Set();
+    const phones = [];
+    for (const sheetName of wb.SheetNames) {
+      const ws = wb.Sheets[sheetName];
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+      for (const row of rows) {
+        if (!Array.isArray(row)) continue;
+        for (const cell of row) {
+          const parts = String(cell ?? '').split(/[\n,;|\s]+/);
+          for (const part of parts) {
+            let digits = part.replace(/\D/g, '');
+            if (digits.length < 9 || digits.length > 15) continue;
+            if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+            else if (digits.startsWith('8')) digits = '62' + digits;
+            if (!seen.has(digits)) {
+              seen.add(digits);
+              phones.push(digits);
+            }
+          }
+        }
+      }
+    }
+    res.json({ success: true, phones, count: phones.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});

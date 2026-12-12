@@ -1,0 +1,15 @@
+services:
+  remindo-tools:
+    build: .
+    container_name: remindo-tools
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      - PORT=3000
+      - TZ=${TZ:-Asia/Jakarta}
+      - DATA_DIR=/app/storage
+    volumes:
+      - ./Database:/app/Database
+      - ./auth_info_baileys:/app/auth_info_baileys
+      - ./storage:/app/storage

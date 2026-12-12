@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Environment
+.env
+
+# Private Database & Runtime Data (NEVER commit real customer data!)
+Database/*
+!Database/Database.example.xlsx
+data.json
+send-logs.json
+storage/
+contoh_nasabah.xlsx
+sample_nasabah.xlsx
+
+# WhatsApp Session Credentials (CRITICAL: keep private!)
+auth_info_baileys/
+
+# Backups & Logs
+backups/
+public/backup/
+public/*.backup*
+public/*.bak*
+*.log
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
