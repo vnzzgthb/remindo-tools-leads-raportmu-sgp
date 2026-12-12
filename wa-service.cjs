@@ -158,7 +158,7 @@ async function checkNumberActive(phone) {
   }
 }
 
-async function sendMessage(phone, message) {
+async function sendMessage(phone, message, media = null) {
   if (!sock) {
     throw new Error(`Socket not initialized. Status: ${connectionStatus}`);
   }
@@ -182,9 +182,12 @@ async function sendMessage(phone, message) {
     const myNum = sock.user?.id?.split(':')[0] || 'unknown';
     const jid = check.jid || `${check.clean}@s.whatsapp.net`;
     
-    console.log(`📱 Logged in as: ${myNum} | 📤 Sending to: ${jid}`);
+    console.log(`📱 Logged in as: ${myNum} | 📤 Sending${media?.buffer ? ' image' : ''} to: ${jid}`);
     
-    const result = await sock.sendMessage(jid, { text: message });
+    const payload = media && media.buffer
+      ? { image: media.buffer, mimetype: media.mimetype || 'image/jpeg', caption: message || '' }
+      : { text: message };
+    const result = await sock.sendMessage(jid, payload);
     
     console.log(`✅ Message sent to ${check.clean}`, result.key);
     return { success: true, jid, messageId: result.key.id, myNumber: myNum };

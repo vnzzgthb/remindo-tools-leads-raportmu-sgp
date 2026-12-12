@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-<link rel="stylesheet" href="styles.css?v=20261212b">
+<link rel="stylesheet" href="styles.css?v=20261212c">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
@@ -109,9 +109,21 @@
     <div class="fgroup"><label>Template (opsional)</label>
       <select class="inp" id="tpl-broadcast" onchange="applyBcTpl()" style="width:100%"><option value="">— Tulis manual / pilih template —</option></select>
     </div>
-    <div class="fgroup"><label>Isi Pesan</label>
+    <div class="fgroup"><label>Isi Pesan / Caption</label>
       <textarea id="bcMessage" placeholder="Tulis pesan broadcast..."></textarea>
       <div class="hint">Placeholder: <code>{nama}</code> — jika nomor dikenali dari database</div>
+    </div>
+    <div class="fgroup"><label>Lampiran Gambar / Brosur (Opsional)</label>
+      <div class="img-picker">
+        <button class="btn btn-ghost btn-sm" type="button" onclick="document.getElementById('bcImageFile').click()"><i class="fas fa-image"></i> Pilih Gambar</button>
+        <input type="file" id="bcImageFile" accept="image/*" style="display:none" onchange="pickImage(this,'bc')">
+        <div class="img-prev-wrap" id="bcImgWrap">
+          <img class="img-prev-thumb" id="bcImgThumb" alt="Preview brosur">
+          <div class="img-prev-meta"><strong id="bcImgName"></strong><span id="bcImgSize"></span></div>
+          <button class="btn btn-danger btn-sm" type="button" onclick="clearPickedImage('bc')" title="Hapus gambar"><i class="fas fa-xmark"></i></button>
+        </div>
+        <span class="muted" id="bcImgEmpty" style="font-size:12px">Format JPG / PNG / WebP (maks. 5 MB)</span>
+      </div>
     </div>
     <div class="sendbar" style="margin-top:6px">
       <button class="btn btn-primary" onclick="sendBroadcast()"><i class="fas fa-paper-plane"></i> Kirim Broadcast</button>
@@ -126,6 +138,7 @@
       <div class="toolbar">
         <input class="inp" id="q-riwayat" placeholder="Cari nama / nomor..." oninput="renderRiwayat()">
       <label class="tgl-wrap" onclick="toggleDelMode()" title="Mode hapus riwayat"><i class="fas fa-trash tgl-ico" aria-hidden="true"></i><span class="tgl-switch" id="tglDel"><span class="tgl-knob"></span></span><span class="tgl-lbl">Hapus</span></label>
+        <button class="btn btn-ghost btn-sm" onclick="exportExcel('riwayat')" title="Export riwayat ke Excel"><i class="fas fa-file-excel" style="color:var(--green)"></i> Export</button>
         <button class="btn btn-ghost btn-sm" onclick="loadRiwayat()"><i class="fas fa-arrows-rotate"></i> Refresh</button>
         <button class="btn btn-danger btn-sm" id="btnDelSel" onclick="delSelectedLogs()" style="display:none"><i class="fas fa-trash"></i> Hapus Terpilih (<span id="delCnt">0</span>)</button>
       </div>
@@ -181,6 +194,10 @@
       <input type="checkbox" class="inp" id="setAutoRefreshOnTab">
     </div>
     <div class="setting-row">
+      <div class="sr-info"><h4>Anti-Kirim Dobel (Duplicate Guard)</h4><p>Otomatis melewati nomor yang sudah berhasil dikirimi pesan pada hari ini agar nasabah tidak menerima pesan dobel.</p></div>
+      <input type="checkbox" class="inp" id="setDuplicateGuard" checked>
+    </div>
+    <div class="setting-row">
       <div class="sr-info"><h4>Cek Koneksi WhatsApp</h4><p>Periksa status koneksi bot saat ini.</p></div>
       <button class="btn btn-ghost btn-sm" onclick="refreshWA(true)"><i class="fas fa-arrows-rotate"></i> Cek</button>
     </div>
@@ -197,7 +214,12 @@
 
   <!-- ANALYTICS -->
   <div class="panel" id="p-analytics">
-    <div class="panel-title" style="margin-bottom:16px"><i class="fas fa-chart-line"></i> Analitik & Statistik</div>
+    <div class="panel-top">
+      <div class="panel-title"><i class="fas fa-chart-line"></i> Analitik &amp; Statistik</div>
+      <div class="toolbar">
+        <button class="btn btn-ghost btn-sm" onclick="exportExcel('all')" title="Export semua laporan ke Excel"><i class="fas fa-file-excel" style="color:var(--green)"></i> Export Laporan (.xlsx)</button>
+      </div>
+    </div>
     <div id="anContent"></div>
   </div>
 
@@ -226,9 +248,22 @@
     <div class="modal-b">
       <div id="composeInfo" class="muted" style="font-size:13px;margin-bottom:12px"></div>
       <div class="preview" id="composePreview" style="display:none"></div>
-      <div class="fgroup" style="margin-bottom:10px"><label>Isi Pesan (bisa diedit)</label>
+      <div class="fgroup" style="margin-bottom:10px"><label>Isi Pesan / Caption (bisa diedit)</label>
         <textarea id="composeMsg"></textarea>
         <div class="hint">Placeholder otomatis diganti per penerima: <code>{nama}</code> <code>{produk}</code> <code>{tgl}</code> <code>{angsuran}</code> <code>{tunggakan}</code> <code>{hari_tunggak}</code> <code>{kol}</code> <code>{agen}</code> <code>{limit}</code> <code>{unit}</code> <code>{group}</code></div>
+      </div>
+      <div class="fgroup" style="margin-bottom:8px"><label>Lampiran Gambar / Brosur (Opsional — cocok untuk Leads &amp; Promo)</label>
+        <div class="img-picker">
+          <button class="btn btn-ghost btn-sm" type="button" onclick="document.getElementById('composeImageFile').click()"><i class="fas fa-image"></i> Pilih Gambar</button>
+          <input type="file" id="composeImageFile" accept="image/*" style="display:none" onchange="pickImage(this,'compose')">
+          <div class="img-prev-wrap" id="composeImgWrap">
+            <img class="img-prev-thumb" id="composeImgThumb" alt="Preview brosur">
+            <div class="img-prev-meta"><strong id="composeImgName"></strong><span id="composeImgSize"></span></div>
+            <button class="btn btn-danger btn-sm" type="button" onclick="clearPickedImage('compose')" title="Hapus gambar"><i class="fas fa-xmark"></i></button>
+          </div>
+          <span class="muted" id="composeImgEmpty" style="font-size:12px">JPG / PNG / WebP (maks. 5 MB)</span>
+        </div>
+        <label class="dup-opt"><input type="checkbox" id="composeAllowDup"> Izinkan kirim ulang meskipun nomor sudah dikirimi hari ini</label>
       </div>
     </div>
     <div class="modal-f">
@@ -302,7 +337,32 @@
 let DB={debitur:[],leads:[]},templates={},defaultTemplates={};
 let selected={hariini:new Set(),jatuhtemro:new Set(),overdue:new Set(),sulit:new Set(),leads:new Set()};
 let pages={hariini:1,jatuhtemro:1,overdue:1,sulit:1,leads:1};
-let activeTab='hariini',settings={messageDelay:3},messagesCache=[];
+let activeTab='hariini',settings={messageDelay:3,duplicateGuard:true},messagesCache=[];
+let pickedImages={bc:null,compose:null};
+function normPhone(p){let c=String(p||'').replace(/\D/g,'');if(!c)return'';if(c.startsWith('0'))c='62'+c.slice(1);else if(c.startsWith('8'))c='62'+c;return c;}
+function sentTodaySet(){const tk=new Date().toLocaleDateString('en-CA');const s=new Set();(messagesCache||[]).forEach(m=>{if(m.status==='sent'&&m.sentAt&&new Date(m.sentAt).toLocaleDateString('en-CA')===tk){const k=normPhone(m.phone);if(k)s.add(k);}});return s;}
+function exportExcel(tab){toast('Menyiapkan file Excel...');window.location.href='/api/export-excel?tab='+encodeURIComponent(tab||'all');}
+function pickImage(input,scope){
+  const f=input.files[0];if(!f)return;
+  if(!f.type.startsWith('image/')){toast('File harus berupa gambar (JPG/PNG/WebP)',false);input.value='';return;}
+  if(f.size>5*1024*1024){toast('Ukuran gambar maksimal 5 MB',false);input.value='';return;}
+  const rd=new FileReader();
+  rd.onload=()=>{
+    pickedImages[scope]={base64:rd.result,mime:f.type,name:f.name};
+    $(scope+'ImgThumb').src=rd.result;
+    $(scope+'ImgName').textContent=f.name;
+    $(scope+'ImgSize').textContent=(f.size/1024).toFixed(0)+' KB';
+    $(scope+'ImgWrap').classList.add('show');
+    if($(scope+'ImgEmpty'))$(scope+'ImgEmpty').style.display='none';
+  };
+  rd.readAsDataURL(f);
+}
+function clearPickedImage(scope){
+  pickedImages[scope]=null;
+  if($(scope+'ImageFile'))$(scope+'ImageFile').value='';
+  if($(scope+'ImgWrap'))$(scope+'ImgWrap').classList.remove('show');
+  if($(scope+'ImgEmpty'))$(scope+'ImgEmpty').style.display='';
+}
 let PER=15;const bulkStop={v:false};
 const TABS=['hariini','jatuhtemro','overdue','sulit','leads'];
 const TAB_META={
@@ -340,7 +400,7 @@ function buildPanels(){
     const heads=isLeads?`<th>Nama</th><th>No HP</th><th>Unit</th><th>Produk</th><th class="ctr">Eligible</th><th class="num">Max Limit</th><th>Pengelola</th><th class="ctr tindakan">Tindakan</th>`:tab==='overdue'?`<th style="width:15%">Nama</th><th style="width:10%">No HP</th><th class="ctr" style="width:10%">Rekening</th><th style="width:6%">Produk</th><th class="num" style="width:12%">Tunggakan</th><th class="ctr" style="width:7%">Hari Tunggak</th><th class="ctr" style="width:6%">KOL</th><th class="ctr" style="width:8%">Tgl JT</th><th style="width:13%">Pengelola</th><th class="ctr" style="width:6%">Easy Coll</th>`:tab==='sulit'?`<th style="width:16%">Nama</th><th style="width:11%">No HP</th><th class="ctr" style="width:11%">Rekening</th><th style="width:7%">Produk</th><th class="num" style="width:12%">Tunggakan</th><th class="num" style="width:14%">SALDO AGF</th><th class="ctr" style="width:9%">Keterangan</th><th style="width:13%">Pengelola</th>`:`<th style="width:20%">Nama</th><th style="width:14%">No HP</th><th class="ctr" style="width:14%">Rekening</th><th style="width:9%">Produk</th><th class="ctr" style="width:11%">Angsuran</th><th class="ctr" style="width:9%">Tgl JT</th><th style="width:16%">Pengelola</th>`;
     $('p-'+tab).innerHTML=`
       <div class="panel-top"><div class="panel-title"><i class="fas ${m.icon}"></i> ${m.title}</div>
-        <div class="toolbar"><input class="inp" id="q-${tab}" placeholder="Cari..." oninput="render('${tab}',1)"><select class="inp" id="col-${tab}" onchange="render('${tab}',1)">${cols}</select><button class="btn btn-ghost btn-sm" onclick="refreshTab('${tab}')" title="Refresh data"><i class="fas fa-arrows-rotate"></i> Refresh</button></div>
+        <div class="toolbar"><input class="inp" id="q-${tab}" placeholder="Cari..." oninput="render('${tab}',1)"><select class="inp" id="col-${tab}" onchange="render('${tab}',1)">${cols}</select><button class="btn btn-ghost btn-sm" onclick="exportExcel('${tab}')" title="Export Excel (.xlsx)"><i class="fas fa-file-excel" style="color:var(--green)"></i> Export</button><button class="btn btn-ghost btn-sm" onclick="refreshTab('${tab}')" title="Refresh data"><i class="fas fa-arrows-rotate"></i> Refresh</button></div>
       </div>
       <div class="tmpl-bar"><select class="inp" id="tpl-${tab}"></select>
         <button class="btn btn-ghost btn-sm" onclick="openCompose('${tab}','selected')"><i class="fas fa-pen-to-square"></i> Edit Pesan</button>
@@ -381,18 +441,20 @@ function render(tab,page=1){
   if(page>tp)page=1;pages[tab]=page;
   const slice=rows.slice((page-1)*PER,page*PER);
   const tb=$('tb-'+tab),isLeads=tab==='leads';
+  const sentToday=sentTodaySet();
   const nCols=tb.closest('table').querySelectorAll('thead th').length;
   if(!slice.length){tb.innerHTML=`<tr><td colspan="${nCols}"><div class="empty"><i class="fas fa-inbox"></i>Tidak ada data${q?' untuk pencarian ini':''}</div></td></tr>`;}
-  else if(isLeads){tb.innerHTML=slice.map(l=>`<tr>
+  else if(isLeads){tb.innerHTML=slice.map(l=>{const doneToday=sentToday.has(normPhone(l['No HP']));return `<tr>
     <td class="ctr"><input type="checkbox" class="cb-leads" value="${esc(l._id)}" ${selected.leads.has(String(l._id))?'checked':''} onchange="pick('leads','${esc(l._id)}',this)"></td>
-    <td><b>${esc(dash(l['Nama Debitur']))}</b></td><td class="num">${esc(dash(l['No HP']))}</td><td>${esc(dash(l['Kode Unit']))}</td>
+    <td><b>${esc(dash(l['Nama Debitur']))}</b>${doneToday?'<span class="sent-today-dot" title="Sudah dikirimi WA hari ini"><i class="fas fa-check"></i></span>':''}</td><td class="num">${esc(dash(l['No HP']))}</td><td>${esc(dash(l['Kode Unit']))}</td>
     <td class="ctr"><span class="badge b-purple">${esc(dash(l['prod_1']||l['Leads Group']))}</span></td><td class="ctr">${esc(dash(l['Eligible_1']))}</td>
     <td class="num">${String(l['Max Limit Eligible_1']??'').trim()===''?'-':rupiah(l['Max Limit Eligible_1'])}</td>
     <td class="ctr">${esc(dash(l._pengelola))}</td>
     <td class="ctr tindakan"><span class="badge ${String(l['Tindakan']||'').match(/Kunjungan|Belum/i)?'b-amber':'b-green'}" style="white-space:normal;line-height:1.35;padding:3px 8px">${esc(dash(l['Tindakan']))}</span></td>
-    <td class="aksi">${String(l['No HP']||'').trim().length>=9?`<button class="btn btn-ghost btn-sm" onclick="openComposeOne('leads','${esc(l._id)}')" title="Kirim WA"><i class="fas fa-paper-plane"></i></button>`:`<span class="muted" title="Nomor HP kosong di Excel">–</span>`}</td></tr>`).join('');}
+    <td class="aksi">${String(l['No HP']||'').trim().length>=9?`<button class="btn btn-ghost btn-sm" onclick="openComposeOne('leads','${esc(l._id)}')" title="Kirim WA"><i class="fas fa-paper-plane"></i></button>`:`<span class="muted" title="Nomor HP kosong di Excel">–</span>`}</td></tr>`;}).join('');}
   else{tb.innerHTML=slice.map(d=>{
     const id=d._id??d.acctno,jt=parseInt(d.tgl_jt_angs),hp=String(d.CU_HPNO||d.nomor||'').trim();
+    const doneToday=sentToday.has(normPhone(hp));
     let jbadge=tab==='hariini'?`<span class="badge b-red">HARI INI</span>`:tab==='jatuhtemro'?`<span class="badge b-amber">${fmtTglJT(jt)}</span>`:`<span class="badge b-cyan">${fmtTglJT(jt)}</span>`;
     let extra=tab==='overdue'?`<td class="num"><b style="color:var(--red)">${rupiah(d.total_tgg)}</b></td><td class="ctr"><span class="badge b-amber">${dash(d.hr_tgg)} hari</span></td><td class="ctr"><span class="badge b-pink">KOL ${esc(dash(d.kol_Is))}</span></td><td class="ctr"><span class="badge b-cyan">${fmtTglJT(jt)}</span></td>`:tab==='sulit'?`<td class="num"><b style="color:var(--red)">${rupiah(d.total_tgg)}</b></td><td class="num">${rupiah(d.Saldo_AGF1)}</td><td class="ctr"><span class="badge ${String(d.Kecukupan_Saldo||'').includes('Kurang')?'b-red':'b-green'}">${esc(dash(d.Kecukupan_Saldo))}</span></td>`:`<td class="ctr"><b>${rupiah(d.angsuran)}</b></td>`;
     const beforeJT=tab==='overdue'||tab==='sulit'?'':`<td class="ctr">${jbadge}</td>`;
@@ -400,7 +462,7 @@ function render(tab,page=1){
     const waBtn=hp.length>=9?`<button class="btn btn-ghost btn-sm" onclick="openComposeOne('${tab}','${esc(id)}')" title="Kirim WA"><i class="fas fa-paper-plane"></i></button>`:`<span class="muted" title="Nomor HP kosong di Excel">–</span>`;
     return `<tr>
       <td class="ctr"><input type="checkbox" class="cb-${tab}" value="${esc(id)}" ${selected[tab].has(String(id))?'checked':''} onchange="pick('${tab}','${esc(id)}',this)"></td>
-      <td><b>${esc(dash(d.nama))}</b></td><td class="num">${esc(hp||'-')}</td><td class="ctr">${esc(dash(d.acctno))}</td>
+      <td><b>${esc(dash(d.nama))}</b>${doneToday?'<span class="sent-today-dot" title="Sudah dikirimi WA hari ini"><i class="fas fa-check"></i></span>':''}</td><td class="num">${esc(hp||'-')}</td><td class="ctr">${esc(dash(d.acctno))}</td>
       <td class="ctr"><span class="badge b-purple">${esc(dash(d.produk))}</span></td>${extra}${beforeJT}
       <td class="ctr muted">${esc(dash(d.nama_mks))}</td>${easyTd}
       <td class="aksi">${waBtn}</td></tr>`;}).join('');}
@@ -439,7 +501,7 @@ function switchTab(tab){
   if(tab==='riwayat')refreshRiwayat();
   if(tab==='wa')refreshWA();
   if(tab==='broadcast')fillBcTpl();
-  if(tab==='settings'){$('setDelay').value=settings.messageDelay;if($('setJitter'))$('setJitter').value=settings.randomJitter;if($('setRowsPerPage'))$('setRowsPerPage').value=settings.rowsPerPage;if($('setConfirmBulk'))$('setConfirmBulk').checked=settings.confirmBulk;if($('setAutoRefreshOnTab'))$('setAutoRefreshOnTab').checked=settings.autoRefreshOnTab;}
+  if(tab==='settings'){$('setDelay').value=settings.messageDelay;if($('setJitter'))$('setJitter').value=settings.randomJitter;if($('setRowsPerPage'))$('setRowsPerPage').value=settings.rowsPerPage;if($('setConfirmBulk'))$('setConfirmBulk').checked=settings.confirmBulk;if($('setAutoRefreshOnTab'))$('setAutoRefreshOnTab').checked=settings.autoRefreshOnTab;if($('setDuplicateGuard'))$('setDuplicateGuard').checked=settings.duplicateGuard!==false;}
 }
 
 function fillTpl(text,rec,isLeads){
@@ -466,29 +528,35 @@ function openCompose(tab,mode){
   const items=gatherItems(tab,mode);
   if(!items.length){toast(mode==='selected'?'Pilih data dulu dengan checkbox':'Tidak ada data',false);return;}
   const m=TAB_META[tab];
+  clearPickedImage('compose');
+  if($('composeAllowDup'))$('composeAllowDup').checked=false;
   $('composeTitle').textContent=`Kirim — ${m.title}`;
   $('composeInfo').innerHTML=`<b>${items.length} penerima</b> · template: <b>${$('tpl-'+tab)?.selectedOptions[0]?.textContent||'default'}</b> · jeda ${settings.messageDelay}s`;
   $('composePreview').style.display='block';
   $('composePreview').textContent=`Contoh untuk ${items[0].name||items[0].phone}:\n\n${items[0].msg}`;
   $('composeMsg').value=getActiveTemplateText(tab);
-  $('composeGo').onclick=()=>{const base=$('composeMsg').value.trim();if(!base){toast('Pesan tidak boleh kosong',false);return;}closeModal('mCompose');const finalItems=items.map(it=>({...it,msg:fillTpl(base,it.rec,it.isLeads)}));runBulk(finalItems,`${items.length} penerima`);};
+  $('composeGo').onclick=()=>{const base=$('composeMsg').value.trim();const media=pickedImages.compose;if(!base&&!media){toast('Pesan atau gambar tidak boleh kosong',false);return;}const allowDup=$('composeAllowDup')?.checked||false;closeModal('mCompose');const finalItems=items.map(it=>({...it,msg:fillTpl(base,it.rec,it.isLeads)}));runBulk(finalItems,`${items.length} penerima`,{media,allowDuplicate:allowDup});};
   openModal('mCompose');
 }
 function openComposeOne(tab,id){
   const isLeads=tab==='leads';const all=rowsOf(tab);const rec=all.find(r=>String(r._id??r.acctno)===String(id));if(!rec)return;
   const phone=isLeads?rec['No HP']:(rec.CU_HPNO||rec.nomor);const name=rec.nama||rec['Nama Debitur']||'';
+  clearPickedImage('compose');
+  if($('composeAllowDup'))$('composeAllowDup').checked=false;
   $('composeTitle').textContent=`Kirim ke ${name||phone}`;
   $('composeInfo').innerHTML=`Nomor: <b>${esc(phone)}</b>`;
   $('composePreview').style.display='block';
   $('composePreview').textContent=fillTpl(getActiveTemplateText(tab),rec,isLeads);
   $('composeMsg').value=getActiveTemplateText(tab);
-  $('composeGo').onclick=()=>{const base=$('composeMsg').value.trim();if(!base){toast('Pesan tidak boleh kosong',false);return;}closeModal('mCompose');runBulk([{phone,name,msg:fillTpl(base,rec,isLeads)}],name||phone);};
+  $('composeGo').onclick=()=>{const base=$('composeMsg').value.trim();const media=pickedImages.compose;if(!base&&!media){toast('Pesan atau gambar tidak boleh kosong',false);return;}const allowDup=$('composeAllowDup')?.checked||false;closeModal('mCompose');runBulk([{phone,name,msg:fillTpl(base,rec,isLeads)}],name||phone,{media,allowDuplicate:allowDup});};
   openModal('mCompose');
 }
 
-async function runBulk(items,label){
+async function runBulk(items,label,opts={}){
   if(!items.length){toast('Tidak ada nomor valid',false);return;}
-  if(settings.confirmBulk!==false){if(!confirm(`Kirim ke ${items.length} penerima?\nJeda: ${settings.messageDelay}s`))return;}
+  const media=opts.media||null;
+  const allowDuplicate=Boolean(opts.allowDuplicate);
+  if(settings.confirmBulk!==false){if(!confirm(`Kirim${media?' (+Gambar: '+media.name+')':''} ke ${items.length} penerima?\nJeda: ${settings.messageDelay}s`))return;}
   bulkStop.v=false;
   $('sendTitle').textContent=`Kirim ke ${label}`;
   $('sendOk').textContent='0';$('sendFail').textContent='0';$('sendSkip').textContent='0';
@@ -505,10 +573,13 @@ async function runBulk(items,label){
     $('sendNum').textContent=`${i+1}/${items.length}`;
     $('sendBar').style.width=(i/items.length*100)+'%';
     try{
-      const res=await fetch('/api/send-message-direct',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:it.phone,message:it.msg,name:it.name})});
+      const payload={phone:it.phone,message:it.msg,name:it.name,allowDuplicate};
+      if(media){payload.imageBase64=media.base64;payload.imageMime=media.mime;payload.imageName=media.name;}
+      const res=await fetch('/api/send-message-direct',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       const j=await res.json();
-      if(j.notRegistered){skip++;$('sendSkip').textContent=skip;addSLog(`⏭️ ${it.name||it.phone}: nomor tidak aktif WA`,'skip');}
-      else if(j.success){ok++;$('sendOk').textContent=ok;addSLog(`✅ ${it.name||it.phone}: terkirim`,'ok');}
+      if(j.duplicate){skip++;$('sendSkip').textContent=skip;addSLog(`⏭️ ${it.name||it.phone}: dilewati (sudah dikirimi hari ini)`,'skip');}
+      else if(j.notRegistered){skip++;$('sendSkip').textContent=skip;addSLog(`⏭️ ${it.name||it.phone}: nomor tidak aktif WA`,'skip');}
+      else if(j.success){ok++;$('sendOk').textContent=ok;addSLog(`✅ ${it.name||it.phone}: terkirim${media?' (+Gambar)':''}`,'ok');}
       else{fail++;$('sendFail').textContent=fail;addSLog(`❌ ${it.name||it.phone}: ${j.error||j.status||'gagal'}`,'fail');}
     }catch(e){fail++;$('sendFail').textContent=fail;addSLog(`❌ ${it.name||it.phone}: ${e.message}`,'fail');}
     $('sendBar').style.width=((i+1)/items.length*100)+'%';
@@ -517,18 +588,19 @@ async function runBulk(items,label){
   $('btnCancel').style.display='none';$('btnDone').style.display='';
   $('sendCur').textContent=bulkStop.v?'Dibatalkan':'Selesai!';
   toast(`Selesai: ${ok} terkirim, ${fail} gagal, ${skip} dilewati`,fail===0);
+  loadRiwayat().then(()=>{if(TABS.includes(activeTab))render(activeTab,pages[activeTab]||1);});
 }
 function addSLog(text,cls){const d=document.createElement('div');d.className=cls;d.textContent=text;$('sendLog').prepend(d);}
 function cancelBulk(){bulkStop.v=true;toast('Pengiriman dibatalkan',false);}
 
 function sendBroadcast(){
-  const raw=$('bcNumbers').value.trim(),msg=$('bcMessage').value.trim();
+  const raw=$('bcNumbers').value.trim(),msg=$('bcMessage').value.trim(),media=pickedImages.bc;
   if(!raw){toast('Masukkan nomor tujuan',false);return;}
-  if(!msg){toast('Pesan tidak boleh kosong',false);return;}
+  if(!msg&&!media){toast('Pesan atau gambar tidak boleh kosong',false);return;}
   const nums=raw.split(/[\n,;]+/).map(s=>s.replace(/\D/g,'')).filter(n=>n.length>=9);
   if(!nums.length){toast('Nomor tidak valid',false);return;}
   const items=nums.map(n=>{const rec=(DB.debitur||[]).find(d=>String(d.CU_HPNO||d.nomor||'')===n)||(DB.leads||[]).find(l=>String(l['No HP']||'')===n);const name=rec?(rec.nama||rec['Nama Debitur']||''):'';return{phone:n,name,msg:msg.split('{nama}').join(name)};});
-  runBulk(items,`broadcast (${items.length} nomor)`);
+  runBulk(items,`broadcast (${items.length} nomor)`,{media});
 }
 async function bcParseExcel(input){
   const f=input.files[0];if(!f)return;
@@ -850,7 +922,8 @@ async function saveSettings(){const v=parseInt($('setDelay').value);if(!v||v<1){
   const rowsPerPage=parseInt($('setRowsPerPage')?.value)||15;
   const confirmBulk=$('setConfirmBulk')?$('setConfirmBulk').checked:true;
   const autoRefreshOnTab=$('setAutoRefreshOnTab')?$('setAutoRefreshOnTab').checked:false;
-  try{const payload={messageDelay:v,randomJitter:jitter,rowsPerPage,confirmBulk,autoRefreshOnTab};const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const j=await r.json();if(j.error)throw new Error(j.error);Object.assign(settings,payload);PER=rowsPerPage;toast('Pengaturan tersimpan');if(TABS.includes(activeTab))render(activeTab,1);}catch(e){toast('Gagal: '+e.message,false);}}
+  const duplicateGuard=$('setDuplicateGuard')?$('setDuplicateGuard').checked:true;
+  try{const payload={messageDelay:v,randomJitter:jitter,rowsPerPage,confirmBulk,autoRefreshOnTab,duplicateGuard};const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const j=await r.json();if(j.error)throw new Error(j.error);Object.assign(settings,payload);PER=rowsPerPage;toast('Pengaturan tersimpan');if(TABS.includes(activeTab))render(activeTab,1);}catch(e){toast('Gagal: '+e.message,false);}}
 async function clearLogs(){if(!confirm('Hapus semua riwayat pesan?'))return;try{await fetch('/api/clear-logs',{method:'POST'});messagesCache=[];renderRiwayat();toast('Riwayat dihapus');}catch(e){toast('Gagal hapus riwayat',false);}}
 async function clearDatabase(){
   if(!confirm('Kosongkan seluruh data Debitur & Leads dari dashboard?\n(Template pesan & Pengaturan tetap aman)'))return;
@@ -878,7 +951,7 @@ async function loadDB(){try{const r=await fetch('/api/database');const j=await r
 async function loadDbAuto(){toast('Memuat Database.xlsx...');try{const r=await fetch('/api/upload-database-auto',{method:'POST'});const j=await r.json();if(j.error)throw new Error(j.error);toast(j.message||'Database dimuat');await loadDB();}catch(e){toast('Gagal: '+e.message,false);}}
 async function uploadExcel(input){const f=input.files[0];if(!f)return;toast('Mengupload '+f.name+'...');const fd=new FormData();fd.append('file',f);try{const r=await fetch('/api/upload-excel-manual',{method:'POST',body:fd});const j=await r.json();if(j.error)throw new Error(j.error);toast(j.message||'Upload sukses');await loadDB();}catch(e){toast('Gagal upload: '+e.message,false);}input.value='';}
 async function loadTemplates(){try{const r=await fetch('/api/templates');const j=await r.json();templates=j.templates||{};defaultTemplates=j.defaultTemplates||{};fillTplDropdowns();if(activeTab==='templates')renderTplCards();}catch(e){}}
-async function loadSettings(){try{const r=await fetch('/api/settings');const j=await r.json();settings.messageDelay=j.messageDelay||3;settings.randomJitter=j.randomJitter??0;settings.rowsPerPage=j.rowsPerPage||15;settings.waPollSec=j.waPollSec||10;settings.confirmBulk=j.confirmBulk!==false;settings.autoRefreshOnTab=j.autoRefreshOnTab===true;PER=settings.rowsPerPage;$('setDelay').value=settings.messageDelay;if($('setJitter'))$('setJitter').value=settings.randomJitter;if($('setRowsPerPage'))$('setRowsPerPage').value=settings.rowsPerPage;if($('setConfirmBulk'))$('setConfirmBulk').checked=settings.confirmBulk;if($('setAutoRefreshOnTab'))$('setAutoRefreshOnTab').checked=settings.autoRefreshOnTab;}catch(e){}}
+async function loadSettings(){try{const r=await fetch('/api/settings');const j=await r.json();settings.messageDelay=j.messageDelay||3;settings.randomJitter=j.randomJitter??0;settings.rowsPerPage=j.rowsPerPage||15;settings.waPollSec=j.waPollSec||10;settings.confirmBulk=j.confirmBulk!==false;settings.autoRefreshOnTab=j.autoRefreshOnTab===true;settings.duplicateGuard=j.duplicateGuard!==false;PER=settings.rowsPerPage;$('setDelay').value=settings.messageDelay;if($('setJitter'))$('setJitter').value=settings.randomJitter;if($('setRowsPerPage'))$('setRowsPerPage').value=settings.rowsPerPage;if($('setConfirmBulk'))$('setConfirmBulk').checked=settings.confirmBulk;if($('setAutoRefreshOnTab'))$('setAutoRefreshOnTab').checked=settings.autoRefreshOnTab;if($('setDuplicateGuard'))$('setDuplicateGuard').checked=settings.duplicateGuard;}catch(e){}}
 
 buildPanels();
 switchTab('hariini');

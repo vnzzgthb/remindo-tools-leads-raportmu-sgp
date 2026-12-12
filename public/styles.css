@@ -968,6 +968,72 @@ textarea:focus{
   overflow-y:auto;
 }
 
+/* IMAGE / BROCHURE PICKER & DUPLICATE GUARD UI */
+.img-picker{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+  padding:10px 12px;
+  border-radius:12px;
+  background:var(--surface2);
+  border:1px dashed var(--border2);
+}
+.img-prev-wrap{
+  display:none;
+  align-items:center;
+  gap:10px;
+  flex:1;
+  min-width:180px;
+}
+.img-prev-wrap.show{display:flex}
+.img-prev-thumb{
+  width:46px;
+  height:46px;
+  border-radius:10px;
+  object-fit:cover;
+  border:1px solid var(--border);
+  flex-shrink:0;
+}
+.img-prev-meta{
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  font-size:12px;
+}
+.img-prev-meta strong{
+  color:var(--text);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  max-width:220px;
+}
+.img-prev-meta span{color:var(--muted);font-size:11px}
+.dup-opt{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  font-size:12px;
+  font-weight:600;
+  color:var(--text2);
+  cursor:pointer;
+  margin-top:8px;
+  user-select:none;
+}
+.sent-today-dot{
+  display:inline-flex;
+  align-items:center;
+  gap:3px;
+  font-size:10px;
+  font-weight:700;
+  color:var(--green);
+  background:var(--green-l);
+  padding:1px 6px;
+  border-radius:9999px;
+  margin-left:6px;
+  vertical-align:middle;
+}
+
 .prog-wrap{background:var(--surface2);border-radius:9999px;height:8px;overflow:hidden;margin:8px 0 14px}
 .prog-bar{height:100%;background:var(--primary-grad);border-radius:9999px;transition:width .25s ease;width:0}
 .prog-stats{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px;font-weight:600;font-variant-numeric:tabular-nums}

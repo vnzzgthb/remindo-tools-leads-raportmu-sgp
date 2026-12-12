@@ -937,7 +937,8 @@ app.get('/api/settings', (req, res) => {
       rowsPerPage: data.rowsPerPage || 15,
       waPollSec: data.waPollSec || 10,
       confirmBulk: data.confirmBulk !== false,
-      autoRefreshOnTab: data.autoRefreshOnTab === true
+      autoRefreshOnTab: data.autoRefreshOnTab === true,
+      duplicateGuard: data.duplicateGuard !== false
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -947,7 +948,7 @@ app.get('/api/settings', (req, res) => {
 // Save settings
 app.post('/api/settings', (req, res) => {
   try {
-    const { messageDelay, randomJitter, rowsPerPage, waPollSec, confirmBulk, autoRefreshOnTab } = req.body;
+    const { messageDelay, randomJitter, rowsPerPage, waPollSec, confirmBulk, autoRefreshOnTab, duplicateGuard } = req.body;
     if (messageDelay !== undefined && (typeof messageDelay !== 'number' || messageDelay < 1)) {
       return res.status(400).json({ error: 'Message delay harus berupa angka positif (>= 1)' });
     }
@@ -958,6 +959,7 @@ app.post('/api/settings', (req, res) => {
     if (waPollSec !== undefined) patch.waPollSec = Math.max(3, Math.min(120, Number(waPollSec) || 10));
     if (confirmBulk !== undefined) patch.confirmBulk = Boolean(confirmBulk);
     if (autoRefreshOnTab !== undefined) patch.autoRefreshOnTab = Boolean(autoRefreshOnTab);
+    if (duplicateGuard !== undefined) patch.duplicateGuard = Boolean(duplicateGuard);
     saveSettings(patch);
     res.json({ success: true, settings: loadSettings() });
   } catch (err) {
@@ -1007,17 +1009,50 @@ app.post('/api/clear-messages', (req, res) => {
   }
 });
 
-// Send message directly (no customer lookup)
+// Send message directly (supports optional image attachment & Duplicate Guard)
 app.post('/api/send-message-direct', async (req, res) => {
   try {
-    const { phone, message, name } = req.body;
+    const { phone, message, name, imageBase64, imageMime, imageName, allowDuplicate } = req.body;
     
-    if (!phone || !message) {
+    if (!phone || (!message && !imageBase64)) {
       addLog('Validasi gagal', 'error', `Phone: ${phone}, Message: ${message ? 'ada' : 'kosong'}`);
-      return res.status(400).json({ error: 'Phone and message required', success: false });
+      return res.status(400).json({ error: 'Phone and message/image required', success: false });
+    }
+
+    const cleanPhone = waService.formatPhone(phone);
+    const curSettings = loadSettings();
+    const guardOn = curSettings.duplicateGuard !== false && !allowDuplicate;
+    if (guardOn && cleanPhone) {
+      const dataCheck = loadData();
+      const todayKey = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
+      const alreadySent = (dataCheck.messages || []).some(m =>
+        m.status === 'sent' &&
+        waService.formatPhone(m.phone) === cleanPhone &&
+        m.sentAt && new Date(m.sentAt).toLocaleDateString('en-CA') === todayKey
+      );
+      if (alreadySent) {
+        addLog(`⏭️ SKIP Duplicate Guard: ${name || cleanPhone}`, 'warning', 'Sudah dikirimi pesan hari ini');
+        return res.json({
+          success: false,
+          duplicate: true,
+          status: 'duplicate',
+          phone: cleanPhone,
+          error: 'Sudah dikirimi pesan hari ini (Anti-Kirim Dobel)'
+        });
+      }
+    }
+
+    let media = null;
+    if (imageBase64) {
+      const base64Data = String(imageBase64).replace(/^data:[^;]+;base64,/, '');
+      const buf = Buffer.from(base64Data, 'base64');
+      if (buf.length > 6 * 1024 * 1024) {
+        return res.status(400).json({ error: 'Ukuran gambar maksimal 6 MB', success: false });
+      }
+      media = { buffer: buf, mimetype: imageMime || 'image/jpeg', filename: imageName || 'brosur.jpg' };
     }
     
-    addLog(`Memulai kirim ke ${name || phone}`, 'info', 'WhatsApp');
+    addLog(`Memulai kirim${media ? ' gambar' : ''} ke ${name || phone}`, 'info', 'WhatsApp');
     
     let success = false;
     let status = 'queued';
@@ -1026,25 +1061,22 @@ app.post('/api/send-message-direct', async (req, res) => {
     
     if (waService.isConnected()) {
       try {
-        // Step 1: Check jika nomor aktif di WhatsApp
         addLog(`Cek keaktifan nomor ${phone}...`, 'info', name);
         const checkResult = await waService.checkNumberActive(phone);
         
         if (!checkResult.exists) {
-          // Nomor tidak aktif / tidak terdaftar
           notRegistered = true;
           status = 'not_registered';
           errorMsg = checkResult.reason || 'Nomor tidak terdaftar di WhatsApp';
           addLog(`⏭️ SKIP: Nomor tidak aktif`, 'warning', `${name} (${phone}) - ${errorMsg}`);
         } else {
-          // Nomor aktif, lanjut kirim
-          const result = await waService.sendMessage(phone, message);
+          const result = await waService.sendMessage(phone, message || '', media);
           success = result.success;
           status = success ? 'sent' : 'failed';
           errorMsg = result.error || '';
           
           if (success) {
-            addLog(`✅ Terkirim ke ${name || checkResult.clean}`, 'success', message.substring(0, 50));
+            addLog(`✅ Terkirim${media ? ' (+Gambar)' : ''} ke ${name || checkResult.clean}`, 'success', (message || imageName || '').substring(0, 50));
           } else {
             addLog(`❌ Gagal ke ${name || checkResult.clean}`, 'error', errorMsg);
           }
@@ -1063,28 +1095,120 @@ app.post('/api/send-message-direct', async (req, res) => {
     // Log message
     const dataStore = loadData();
     dataStore.messages = dataStore.messages || [];
+    const loggedMsg = media ? `[Gambar: ${media.filename}]${message ? '\n' + message : ''}` : message;
     dataStore.messages.push({
       id: Date.now(),
-      phone,
+      phone: cleanPhone || phone,
       name: name || 'Unknown',
-      message,
+      message: loggedMsg,
+      hasImage: Boolean(media),
       status,
       error: errorMsg,
       notRegistered,
       sentAt: new Date().toISOString()
     });
     
-    // Keep last 500 messages only
     if (dataStore.messages.length > 500) {
       dataStore.messages = dataStore.messages.slice(-500);
     }
     
     saveData(dataStore);
     
-    res.json({ success, status, phone, error: errorMsg, notRegistered });
+    res.json({ success, status, phone: cleanPhone || phone, error: errorMsg, notRegistered });
   } catch (err) {
     addLog(`❌ Server error`, 'error', err.message);
     res.status(500).json({ error: err.message, success: false });
+  }
+});
+
+// Export report to Excel (.xlsx)
+app.get('/api/export-excel', (req, res) => {
+  try {
+    const tab = String(req.query.tab || 'all').toLowerCase();
+    const dataStore = loadData();
+    const debitur = dataStore.debitur || [];
+    const leads = dataStore.leads || [];
+    const messages = dataStore.messages || [];
+
+    const now = new Date();
+    const today = now.getDate();
+    const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const dayDiff = jt => { let df = jt - today; if (df < -(dim / 2)) df += dim; return df; };
+
+    const mapDebitur = rows => rows.map((d, i) => ({
+      No: i + 1,
+      Nama: d.nama || '-',
+      'No HP': d.CU_HPNO || d.nomor || '-',
+      Rekening: d.acctno || '-',
+      Produk: d.produk || '-',
+      Angsuran: Number(d.angsuran || 0),
+      'Total Tunggakan': Number(d.total_tgg || 0),
+      'Hari Tunggak': Number(d.hr_tgg || 0),
+      KOL: d.kol_Is || '-',
+      'Tgl JT': d.tgl_jt_angs || '-',
+      'Saldo AGF': Number(d.Saldo_AGF1 || 0),
+      'Kecukupan Saldo': d.Kecukupan_Saldo || '-',
+      'Easy Coll': d.Easy_Coll || '-',
+      Pengelola: d.nama_mks || '-'
+    }));
+
+    const mapLeads = rows => rows.map((l, i) => ({
+      No: i + 1,
+      'Nama Debitur': l['Nama Debitur'] || '-',
+      'No HP': l['No HP'] || '-',
+      'Kode Unit': l['Kode Unit'] || '-',
+      'Nama Unit': l['Nama Unit'] || '-',
+      Produk: l['prod_1'] || l['Leads Group'] || '-',
+      Eligible: l['Eligible_1'] || '-',
+      'Max Limit': Number(l['Max Limit Eligible_1'] || 0),
+      Pengelola: l['PENGELOLA'] || l.nama_mks || '-',
+      Tindakan: l['Tindakan'] || '-'
+    }));
+
+    const mapRiwayat = rows => rows.slice().reverse().map((m, i) => ({
+      No: i + 1,
+      Waktu: m.sentAt ? new Date(m.sentAt).toLocaleString('id-ID') : '-',
+      Nama: m.name || '-',
+      'No HP': m.phone || '-',
+      Status: m.status === 'sent' ? 'Terkirim' : m.status === 'not_registered' ? 'Tidak Aktif' : m.status || '-',
+      Pesan: m.message || ''
+    }));
+
+    const wb = XLSX.utils.book_new();
+    const addSheet = (rows, sheetName) => {
+      const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ Info: 'Tidak ada data' }]);
+      XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
+    };
+
+    if (tab === 'hariini') {
+      addSheet(mapDebitur(debitur.filter(d => parseInt(d.tgl_jt_angs) === today)), 'JT Hari Ini');
+    } else if (tab === 'jatuhtemro') {
+      addSheet(mapDebitur(debitur.filter(d => { const df = dayDiff(parseInt(d.tgl_jt_angs)); return df >= 1 && df <= 3; })), 'JT H+3');
+    } else if (tab === 'overdue') {
+      addSheet(mapDebitur(debitur.filter(d => (parseInt(d.hr_tgg) || 0) > 0)), 'Overdue');
+    } else if (tab === 'sulit') {
+      addSheet(mapDebitur(debitur.filter(d => d.Kecukupan_Saldo === 'Saldo Kurang')), 'Sulit Koleksi');
+    } else if (tab === 'leads') {
+      addSheet(mapLeads(leads), 'Leads');
+    } else if (tab === 'riwayat') {
+      addSheet(mapRiwayat(messages), 'Riwayat Pesan');
+    } else {
+      addSheet(mapDebitur(debitur), 'Semua Debitur');
+      addSheet(mapDebitur(debitur.filter(d => parseInt(d.tgl_jt_angs) === today)), 'JT Hari Ini');
+      addSheet(mapDebitur(debitur.filter(d => (parseInt(d.hr_tgg) || 0) > 0)), 'Overdue');
+      addSheet(mapDebitur(debitur.filter(d => d.Kecukupan_Saldo === 'Saldo Kurang')), 'Sulit Koleksi');
+      addSheet(mapLeads(leads), 'Leads');
+      addSheet(mapRiwayat(messages), 'Riwayat Pesan');
+    }
+
+    const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const dateStr = now.toISOString().slice(0, 10);
+    const filename = `Remindo_${tab}_${dateStr}.xlsx`;
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.send(buf);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
