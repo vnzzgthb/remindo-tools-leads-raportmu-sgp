@@ -227,27 +227,40 @@ Endpoint pengecekan status untuk Cloudflare / monitoring tersedia di `GET /api/h
 
 ---
 
-## Cara Upload Project Ini ke GitHub (Tanpa Membocorkan Database Asli)
+## Cara Update Aplikasi via Terminal
 
-File `.gitignore` sudah dikonfigurasi untuk mengecualikan `Database/Database.xlsx`, `data.json`, `send-logs.json`, `auth_info_baileys/`, `backups/`, `*.log`, dan `.env`.
+Jika ada pembaruan fitur atau perbaikan di repository ini, Anda bisa update langsung lewat terminal. **Database asli (`Database/Database.xlsx`), riwayat (`data.json`), dan sesi WhatsApp (`auth_info_baileys/`) tetap aman dan tidak akan terhapus.**
 
-Jalankan perintah berikut di folder project Anda:
+### 1. Update di Windows (PowerShell / CMD)
+```powershell
+cd "C:\path\ke\remindo-tools"
+git pull origin main
+npm install
+npm start
+```
+*(Hentikan server lama terlebih dahulu dengan `Ctrl + C`, atau jalankan ulang `run.bat`.)*
 
+### 2. Update di Linux / macOS
 ```bash
-# 1. Inisialisasi git
-git init
+cd /path/ke/remindo-tools
+git pull origin main
+npm install
 
-# 2. Cek daftar file yang akan di-commit (PASTIKAN Database.xlsx & auth_info_baileys TIDAK muncul!)
-git status
+# Jika menggunakan PM2:
+pm2 restart remindo-tools
 
-# 3. Tambahkan semua file yang diizinkan dan commit
-git add .
-git commit -m "feat: initial release Remindo Tools"
+# Jika dijalankan manual:
+./start.sh
+```
 
-# 4. Hubungkan ke repository GitHub Anda dan push
-git branch -M main
-git remote add origin https://github.com/<USERNAME>/<NAMA-REPO>.git
-git push -u origin main
+### 3. Update di Docker Compose
+```bash
+cd /path/ke/remindo-tools
+git pull origin main
+docker compose up -d --build
+
+# Atau jika menggunakan Cloudflare Tunnel:
+docker compose --profile cloudflare up -d --build
 ```
 
 ---
