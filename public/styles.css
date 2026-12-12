@@ -1302,14 +1302,17 @@ textarea:focus{
     overflow:visible;
   }
   .sidebar{
-    position:fixed;
-    left:0;
-    top:0;
-    bottom:0;
+    position:fixed!important;
+    left:0!important;
+    top:0!important;
+    bottom:0!important;
+    z-index:999;
     width:272px;
     max-width:82vw;
+    height:100vh;
     height:100dvh;
     min-height:0;
+    max-height:100vh;
     max-height:100dvh;
     padding:calc(18px + env(safe-area-inset-top, 0px)) 14px calc(16px + env(safe-area-inset-bottom, 0px));
     background:var(--surface-solid);
@@ -1318,6 +1321,7 @@ textarea:focus{
     box-shadow:var(--shadow-lg);
     overflow:hidden;
   }
+  .sb-backdrop{z-index:990}
   .sb-nav{
     flex:1;
     min-height:0;

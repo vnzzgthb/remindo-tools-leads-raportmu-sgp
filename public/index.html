@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=20261212b">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
@@ -70,7 +70,7 @@
       <div class="hdr-actions">
         <button class="btn btn-soft btn-sm" onclick="loadDbAuto()"><i class="fas fa-bolt"></i> <span>Load Database.xlsx</span></button>
         <button class="btn btn-ghost btn-sm" onclick="document.getElementById('fileExcel').click()"><i class="fas fa-upload"></i> <span>Upload Excel</span></button>
-        <button class="btn btn-ghost btn-sm" onclick="clearDatabase()" title="Kosongkan Database"><i class="fas fa-trash-can" style="color:var(--red)"></i> <span>Kosongkan DB</span></button>
+        <button class="btn btn-ghost btn-sm" onclick="clearDatabase()" title="Kosongkan Data"><i class="fas fa-trash-can" style="color:var(--red)"></i> <span>Kosongkan Data</span></button>
         <input type="file" id="fileExcel" accept=".xlsx,.xls" style="display:none" onchange="uploadExcel(this)">
         <button class="theme-toggle" onclick="toggleTheme()" title="Ganti tema"><i class="fas fa-moon" id="themeIcon"></i></button>
         <button class="theme-toggle" id="btnLogout" onclick="doLogout()" title="Keluar / Logout" aria-label="Keluar" style="display:none"><i class="fas fa-right-from-bracket"></i></button>
@@ -185,8 +185,8 @@
       <button class="btn btn-ghost btn-sm" onclick="refreshWA(true)"><i class="fas fa-arrows-rotate"></i> Cek</button>
     </div>
     <div class="setting-row">
-      <div class="sr-info"><h4>Kosongkan Database</h4><p>Hapus seluruh data Debitur &amp; Leads yang sedang dimuat di dashboard (Template &amp; Pengaturan tetap aman).</p></div>
-      <button class="btn btn-danger btn-sm" onclick="clearDatabase()"><i class="fas fa-trash-can"></i> Kosongkan</button>
+      <div class="sr-info"><h4>Kosongkan Data</h4><p>Hapus seluruh data Debitur &amp; Leads yang sedang dimuat di dashboard (Template &amp; Pengaturan tetap aman).</p></div>
+      <button class="btn btn-danger btn-sm" onclick="clearDatabase()"><i class="fas fa-trash-can"></i> Kosongkan Data</button>
     </div>
     <div class="setting-row">
       <div class="sr-info"><h4>Reset WhatsApp</h4><p>Hapus sesi & generate QR baru.</p></div>
