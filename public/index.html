@@ -423,6 +423,7 @@ function refreshTab(tab){
 function updateStatCards(){const debitur=DB.debitur||[];$('sTotal').textContent=debitur.length;$('sHariini').textContent=rowsOf('hariini').length;$('sJt3').textContent=rowsOf('jatuhtemro').length;$('sOverdue').textContent=debitur.filter(d=>(parseInt(d.hr_tgg)||0)>0).length;$('sSulit').textContent=debitur.filter(d=>d.Kecukupan_Saldo==='Saldo Kurang').length;$('sLeads').textContent=(DB.leads||[]).length;}
 
 function switchTab(tab){
+  document.body.classList.remove('sb-open');
   const prevTab=activeTab;
   if(settings.autoRefreshOnTab&&prevTab!==tab&&selected[prevTab])selected[prevTab].clear();
   activeTab=tab;
