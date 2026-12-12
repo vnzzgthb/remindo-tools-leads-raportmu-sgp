@@ -7,9 +7,23 @@ services:
       - "${PORT:-3000}:3000"
     environment:
       - PORT=3000
+      - HOST=0.0.0.0
       - TZ=${TZ:-Asia/Jakarta}
       - DATA_DIR=/app/storage
+      - APP_USER=${APP_USER:-}
+      - APP_PASS=${APP_PASS:-}
     volumes:
       - ./Database:/app/Database
       - ./auth_info_baileys:/app/auth_info_baileys
       - ./storage:/app/storage
+
+  # Opsional: jalankan bersama Cloudflare Tunnel dengan:
+  # docker compose --profile cloudflare up -d --build
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: remindo-cloudflared
+    profiles: ["cloudflare"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - remindo-tools

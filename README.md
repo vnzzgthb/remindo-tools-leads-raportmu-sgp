@@ -22,6 +22,8 @@ Sebagai gantinya, repository ini menyediakan file contoh siap pakai:
 - [`Database/Database.example.xlsx`](Database/Database.example.xlsx)
 
 ### Cara Menggunakan Database Contoh / Database Anda Sendiri:
+> **Privasi Terjamin:** File `Database/Database.example.xlsx` berisi **100% data samaran (dummy)** seperti *Budi Santoso*, *Siti Aminah*, nomor `6281234560001`, dan rekening fiktif — tidak ada satu pun data nasabah asli.
+
 1. Salin `Database/Database.example.xlsx` menjadi `Database/Database.xlsx` (atau ganti dengan file Excel Anda sendiri yang berformat sama).
 2. Klik tombol **Load Database.xlsx** di kanan atas dashboard, atau gunakan **Upload Excel** untuk mengunggah file langsung dari browser.
 
@@ -62,6 +64,25 @@ npm start
 
 Buka browser dan akses: **http://localhost:3000**
 
+#### Auto-Run Otomatis saat Windows Booting (Opsional)
+
+Jika ingin Remindo Tools langsung menyala otomatis setiap kali komputer/laptop Windows selesai booting, pilih salah satu cara berikut:
+
+**Cara A — Paling Mudah (Folder Startup, tampil jendela CMD):**
+1. Tekan **`Win + R`**, ketik `shell:startup`, lalu tekan **Enter**.
+2. Klik kanan file `start.bat` (atau `run.bat`) di folder project → **Create shortcut**.
+3. Pindahkan shortcut tersebut ke dalam folder *Startup* yang terbuka tadi.
+
+**Cara B — Background Silent (Tanpa Jendela CMD Muncul):**
+1. Di dalam folder project, buat file baru bernama `start-silent.vbs` dengan isi:
+   ```vbscript
+   Set WshShell = CreateObject("WScript.Shell")
+   WshShell.CurrentDirectory = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
+   WshShell.Run "cmd /c start.bat", 0, False
+   ```
+2. Buat shortcut dari `start-silent.vbs`, lalu pindahkan shortcut tersebut ke folder `shell:startup` (tekan `Win + R` → `shell:startup`).
+3. Untuk menghentikan server yang berjalan di background, buka **Task Manager** → akhiri proses `Node.js JavaScript Runtime` (atau jalankan `run.bat`).
+
 ---
 
 ### 2. Install di Linux / macOS (Local)
@@ -94,6 +115,30 @@ pm2 save
 pm2 startup
 ```
 
+#### Cara Mengganti File Database & Load Otomatis di Linux
+Saat pertama kali dijalankan dengan `./start.sh`, script akan otomatis menyalin `Database/Database.example.xlsx` (data samaran) menjadi `Database/Database.xlsx` jika belum ada. Untuk menggantinya dengan file database Anda sendiri:
+
+1. **Ganti file di folder `Database/`:**
+   - **Dari komputer lokal (Desktop Linux):**
+     ```bash
+     cp /path/ke/Database_Asli_Anda.xlsx /path/ke/remindo-tools/Database/Database.xlsx
+     ```
+   - **Dari Windows/Mac ke VPS Linux (via `scp`):**
+     ```bash
+     scp "C:\path\ke\Database.xlsx" user@IP-SERVER:/path/ke/remindo-tools/Database/Database.xlsx
+     ```
+   - **Atau paling mudah lewat Browser:** klik tombol **Upload Excel** di pojok kanan atas dashboard, lalu pilih file `.xlsx` Anda (data langsung tersimpan & aktif).
+
+2. **Reload Database Otomatis via Terminal Linux (tanpa buka browser):**
+   ```bash
+   # Jika tanpa Basic Auth:
+   curl -X POST http://localhost:3000/api/upload-database-auto
+
+   # Jika mengaktifkan Basic Auth (APP_USER & APP_PASS di .env):
+   curl -u admin:PasswordAnda -X POST http://localhost:3000/api/upload-database-auto
+   ```
+   *(Anda juga bisa klik tombol **Load Database.xlsx** di dashboard kapan saja setelah mengganti file di folder `Database/`.)*
+
 ---
 
 ### 3. Install dengan Docker & Docker Compose (Direkomendasikan untuk Server / VPS)
@@ -124,6 +169,51 @@ Data tetap tersimpan aman meskipun container di-restart karena folder berikut di
 - `./Database` → file `Database.xlsx`
 - `./auth_info_baileys` → sesi login WhatsApp
 - `./storage` → `data.json` & `send-logs.json`
+
+---
+
+### 4. Menghubungkan dengan Cloudflare Tunnel (Akses Online via Domain Sendiri)
+
+> **Catatan Penting:** Aplikasi ini menggunakan **Baileys (WhatsApp Web)** yang membutuhkan koneksi WebSocket persisten & penyimpanan lokal (`auth_info_baileys/`), sehingga **tidak bisa di-deploy langsung ke Cloudflare Pages / Workers** (yang bersifat static/serverless).
+> Solusi resmi Cloudflare-nya adalah **Cloudflare Tunnel (`cloudflared`)** — server tetap berjalan di Windows/Linux/Docker Anda, lalu dipublikasikan secara aman ke `https://remindo.domainanda.com` tanpa perlu buka port router atau IP publik.
+
+#### Langkah 1 — Aktifkan Proteksi Login (Sangat Disarankan!)
+Sebelum membuka akses ke internet, aktifkan login Basic Auth di file `.env`:
+```env
+APP_USER=admin
+APP_PASS=GantiDenganPasswordKuat123!
+```
+*(Atau gunakan **Cloudflare Zero Trust → Access → Applications** untuk proteksi OTP email/Google login).*
+
+#### Langkah 2 — Buat Tunnel di Cloudflare Zero Trust
+1. Buka **Cloudflare One / Zero Trust Dashboard** → **Networks** → **Tunnels** → **Create a tunnel** → pilih **Cloudflared**.
+2. Beri nama tunnel (misal: `remindo-tools`) lalu salin **Tunnel Token** Anda.
+3. Pada tab **Public Hostname**, tambahkan rute:
+   - **Subdomain / Domain:** misal `remindo.domainanda.com`
+   - **Service Type:** `HTTP`
+   - **URL:**
+     - Jika jalankan lokal di Windows/Linux: `localhost:3000`
+     - Jika jalankan via Docker Compose di bawah: `remindo-tools:3000`
+
+#### Langkah 3 — Jalankan Cloudflare Tunnel
+
+- **Via Docker Compose (Paling Praktis):**
+  Isi `CLOUDFLARE_TUNNEL_TOKEN=...` di file `.env`, lalu jalankan:
+  ```bash
+  docker compose --profile cloudflare up -d --build
+  ```
+
+- **Via Windows / Linux (Quick Tunnel untuk tes cepat tanpa domain):**
+  ```bash
+  cloudflared tunnel --url http://localhost:3000
+  ```
+
+- **Via Windows / Linux (Permanent Tunnel dengan Token):**
+  ```bash
+  cloudflared service install <CLOUDFLARE_TUNNEL_TOKEN>
+  ```
+
+Endpoint pengecekan status untuk Cloudflare / monitoring tersedia di `GET /api/health`.
 
 ---
 
@@ -167,8 +257,12 @@ git push -u origin main
 | Variabel | Default | Keterangan |
 |----------|---------|------------|
 | `PORT` | `3000` | Port HTTP server |
+| `HOST` | `0.0.0.0` | Interface bind (`127.0.0.1` untuk khusus perangkat lokal) |
 | `TZ` | `Asia/Jakarta` | Zona waktu untuk jadwal jatuh tempo & cron |
 | `DATA_DIR` | *(folder root)* | Folder penyimpanan `data.json` & `send-logs.json` (otomatis `/app/storage` di Docker) |
+| `APP_USER` | *(kosong)* | Username Basic Auth (opsional, disarankan jika online via Cloudflare) |
+| `APP_PASS` | *(kosong)* | Password Basic Auth (opsional, isi bersama `APP_USER`) |
+| `CLOUDFLARE_TUNNEL_TOKEN` | *(kosong)* | Token Cloudflare Tunnel untuk `docker compose --profile cloudflare` |
 
 ---
 
