@@ -198,8 +198,11 @@ app.get('/api/health', (req, res) => {
 const AUTH_ENABLED = String(process.env.AUTH_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
 const APP_USER = String(process.env.APP_USER || 'admin').trim();
 const APP_PASS = String(process.env.APP_PASS || 'remindo123').trim();
-const SESSION_SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(`${APP_USER}:${APP_PASS}:remindo-salt`).digest('hex');
+const SESSION_TTL_MIN = Math.max(1, parseInt(process.env.SESSION_TTL_MINUTES || '30', 10) || 30);
+const SESSION_TTL_MS = SESSION_TTL_MIN * 60 * 1000;
+const SESSION_SECRET = (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
 const COOKIE_NAME = 'remindo_session';
+const loginAttempts = new Map(); // ip -> { count, resetAt }
 
 function safeEq(a, b) {
   const ba = Buffer.from(String(a || ''));
@@ -209,7 +212,8 @@ function safeEq(a, b) {
 }
 
 function makeSessionToken(user) {
-  const payload = Buffer.from(JSON.stringify({ u: user, iat: Date.now() })).toString('base64url');
+  const now = Date.now();
+  const payload = Buffer.from(JSON.stringify({ u: user, iat: now, exp: now + SESSION_TTL_MS })).toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
@@ -222,6 +226,7 @@ function verifySessionToken(token) {
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!data || !safeEq(data.u, APP_USER)) return null;
+    if (!data.exp || Date.now() > data.exp) return null;
     return data.u;
   } catch {
     return null;
@@ -258,30 +263,46 @@ function isAuthenticated(req) {
 }
 
 app.get('/api/auth/status', (req, res) => {
-  res.json({ enabled: AUTH_ENABLED, authenticated: isAuthenticated(req), user: isAuthenticated(req) ? APP_USER : null });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ enabled: AUTH_ENABLED, authenticated: isAuthenticated(req), user: isAuthenticated(req) ? APP_USER : null, ttlMinutes: SESSION_TTL_MIN });
 });
 
 app.post('/api/auth/login', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const ip = req.headers['cf-connecting-ip'] || req.ip || 'unknown';
+  const now = Date.now();
+  const rec = loginAttempts.get(ip);
+  if (rec && now < rec.resetAt && rec.count >= 5) {
+    const waitSec = Math.ceil((rec.resetAt - now) / 1000);
+    return res.status(429).json({ error: `Terlalu banyak percobaan gagal. Coba lagi dalam ${waitSec} detik.` });
+  }
+  if (rec && now >= rec.resetAt) loginAttempts.delete(ip);
+
   const { username, password } = req.body || {};
-  if (safeEq(username, APP_USER) && safeEq(password, APP_PASS)) {
+  if (safeEq(String(username || '').trim(), APP_USER) && safeEq(String(password || ''), APP_PASS)) {
+    loginAttempts.delete(ip);
     const token = makeSessionToken(APP_USER);
     const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+    // Session-only cookie (no Max-Age): expires automatically when browser closes OR after SESSION_TTL_MINUTES
     const attrs = [
       `${COOKIE_NAME}=${encodeURIComponent(token)}`,
       'HttpOnly',
-      'SameSite=Lax',
+      'SameSite=Strict',
       'Path=/',
-      'Max-Age=604800',
       isHttps ? 'Secure' : ''
     ].filter(Boolean).join('; ');
     res.setHeader('Set-Cookie', attrs);
     return res.json({ success: true, user: APP_USER });
   }
+
+  const nextCount = (rec && now < rec.resetAt ? rec.count : 0) + 1;
+  loginAttempts.set(ip, { count: nextCount, resetAt: now + 5 * 60 * 1000 });
   return res.status(401).json({ error: 'Username atau password salah' });
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
   res.json({ success: true });
 });
 

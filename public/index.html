@@ -871,7 +871,8 @@ async function doLogout(){
   try{await fetch('/api/auth/logout',{method:'POST'});}catch(e){}
   window.location.replace('/login.html');
 }
-fetch('/api/auth/status').then(r=>r.json()).then(j=>{if(j.enabled&&$('btnLogout'))$('btnLogout').style.display='';}).catch(()=>{});
+fetch('/api/auth/status').then(r=>r.json()).then(j=>{if(j.enabled&&$('btnLogout'))$('btnLogout').style.display='';if(j.enabled&&!j.authenticated)window.location.replace('/login.html');}).catch(()=>{});
+setInterval(()=>{fetch('/api/auth/status').then(r=>r.json()).then(j=>{if(j.enabled&&!j.authenticated)window.location.replace('/login.html');}).catch(()=>{});},60000);
 
 async function loadDB(){try{const r=await fetch('/api/database');const j=await r.json();DB={debitur:j.debitur||[],leads:j.leads||[]};const mksByPhone={};DB.debitur.forEach(d=>{const k=String(d.CU_HPNO||'').trim();if(k)mksByPhone[k]=String(d.nama_mks||'').trim();});DB.debitur.forEach((d,i)=>{if(d._id===undefined)d._id=d.acctno??i;});const mksByName={};DB.debitur.forEach(d=>{const k=String(d.nama||'').trim().toUpperCase();if(k&&!mksByName[k])mksByName[k]=String(d.nama_mks||'').trim();});DB.leads.forEach((l,i)=>{if(l._id===undefined)l._id=i;const byHp=mksByPhone[String(l['No HP']||'').trim()];const byName=mksByName[String(l['Nama Debitur']||'').trim().toUpperCase()];l._pengelola=l['PENGELOLA']||byHp||byName||l.nama_mks||'';});updateStatCards();if(TABS.includes(activeTab))render(activeTab,pages[activeTab]||1);}catch(e){toast('Gagal load database',false);}}
 async function loadDbAuto(){toast('Memuat Database.xlsx...');try{const r=await fetch('/api/upload-database-auto',{method:'POST'});const j=await r.json();if(j.error)throw new Error(j.error);toast(j.message||'Database dimuat');await loadDB();}catch(e){toast('Gagal: '+e.message,false);}}

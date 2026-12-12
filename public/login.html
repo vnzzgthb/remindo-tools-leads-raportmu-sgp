@@ -168,15 +168,15 @@
       <span id="loginErrMsg">Username atau password salah</span>
     </div>
 
-    <form class="login-form" id="loginForm" onsubmit="doLogin(event)">
+    <form class="login-form" id="loginForm" autocomplete="off" onsubmit="doLogin(event)">
       <div class="fgroup">
         <label for="loginUser">Username</label>
-        <input class="inp" id="loginUser" name="username" type="text" autocomplete="username" placeholder="Masukkan username" required autofocus>
+        <input class="inp" id="loginUser" name="username" type="text" autocomplete="off" placeholder="Masukkan username" required autofocus>
       </div>
       <div class="fgroup">
         <label for="loginPass">Password</label>
         <div class="pw-wrap">
-          <input class="inp" id="loginPass" name="password" type="password" autocomplete="current-password" placeholder="Masukkan password" required>
+          <input class="inp" id="loginPass" name="password" type="password" autocomplete="new-password" placeholder="Masukkan password" required>
           <button class="pw-eye" type="button" onclick="togglePw()" aria-label="Tampilkan password" title="Tampilkan / sembunyikan password">
             <i class="fas fa-eye" id="pwEyeIcon" aria-hidden="true"></i>
           </button>
