@@ -195,9 +195,9 @@ app.get('/api/health', (req, res) => {
 // AUTHENTICATION (Custom Login Page + Signed HttpOnly Cookie + Basic Auth)
 // Atur di file .env: APP_USER, APP_PASS, AUTH_ENABLED (default: true)
 // ============================================================================
-const AUTH_ENABLED = String(process.env.AUTH_ENABLED ?? 'true').toLowerCase() !== 'false';
-const APP_USER = process.env.APP_USER || 'admin';
-const APP_PASS = process.env.APP_PASS || 'remindo123';
+const AUTH_ENABLED = String(process.env.AUTH_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
+const APP_USER = String(process.env.APP_USER || 'admin').trim();
+const APP_PASS = String(process.env.APP_PASS || 'remindo123').trim();
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(`${APP_USER}:${APP_PASS}:remindo-salt`).digest('hex');
 const COOKIE_NAME = 'remindo_session';
 

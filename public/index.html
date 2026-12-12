@@ -64,12 +64,13 @@
         <div class="topbar-crumb">
           <span>Remindo</span>
           <span class="sep">/</span>
-          <strong>Dashboard Penagihan</strong>
+          <strong>Dashboard</strong>
         </div>
       </div>
       <div class="hdr-actions">
         <button class="btn btn-soft btn-sm" onclick="loadDbAuto()"><i class="fas fa-bolt"></i> <span>Load Database.xlsx</span></button>
         <button class="btn btn-ghost btn-sm" onclick="document.getElementById('fileExcel').click()"><i class="fas fa-upload"></i> <span>Upload Excel</span></button>
+        <button class="btn btn-ghost btn-sm" onclick="clearDatabase()" title="Kosongkan Database"><i class="fas fa-trash-can" style="color:var(--red)"></i> <span>Kosongkan DB</span></button>
         <input type="file" id="fileExcel" accept=".xlsx,.xls" style="display:none" onchange="uploadExcel(this)">
         <button class="theme-toggle" onclick="toggleTheme()" title="Ganti tema"><i class="fas fa-moon" id="themeIcon"></i></button>
         <button class="theme-toggle" id="btnLogout" onclick="doLogout()" title="Keluar / Logout" aria-label="Keluar" style="display:none"><i class="fas fa-right-from-bracket"></i></button>
