@@ -195,22 +195,30 @@ APP_PASS=GantiDenganPasswordKuat123!
      - Jika jalankan lokal di Windows/Linux: `localhost:3000`
      - Jika jalankan via Docker Compose di bawah: `remindo-tools:3000`
 
-#### Langkah 3 — Jalankan Cloudflare Tunnel
+#### Langkah 3 — Jalankan dengan 1 File (Otomatis Mendukung Quick Tunnel & Domain Permanen)
 
-- **Via Docker Compose (Paling Praktis):**
-  Isi `CLOUDFLARE_TUNNEL_TOKEN=...` di file `.env`, lalu jalankan:
+Semua konfigurasi cukup diatur di file **`.env`**:
+```env
+PORT=3000
+APP_USER=admin
+APP_PASS=GantiDenganPasswordKuat123!
+
+# Isi token dari Cloudflare Zero Trust untuk domain permanen.
+# Biarkan kosong/berkomentar jika hanya ingin Quick Tunnel gratis (*.trycloudflare.com).
+CLOUDFLARE_TUNNEL_TOKEN=eyJhIjoi...
+```
+
+Lalu jalankan sesuai sistem Anda:
+
+- **Windows:** klik 2x file **`start-cloudflare.bat`** *(install `cloudflared` sekali saja via `winget install --id Cloudflare.cloudflared`)*.
+- **Linux / macOS:**
+  ```bash
+  chmod +x start-cloudflare.sh
+  ./start-cloudflare.sh
+  ```
+- **Docker Compose:**
   ```bash
   docker compose --profile cloudflare up -d --build
-  ```
-
-- **Via Windows / Linux (Quick Tunnel untuk tes cepat tanpa domain):**
-  ```bash
-  cloudflared tunnel --url http://localhost:3000
-  ```
-
-- **Via Windows / Linux (Permanent Tunnel dengan Token):**
-  ```bash
-  cloudflared service install <CLOUDFLARE_TUNNEL_TOKEN>
   ```
 
 Endpoint pengecekan status untuk Cloudflare / monitoring tersedia di `GET /api/health`.
