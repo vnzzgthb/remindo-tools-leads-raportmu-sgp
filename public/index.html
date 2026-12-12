@@ -72,6 +72,7 @@
         <button class="btn btn-ghost btn-sm" onclick="document.getElementById('fileExcel').click()"><i class="fas fa-upload"></i> <span>Upload Excel</span></button>
         <input type="file" id="fileExcel" accept=".xlsx,.xls" style="display:none" onchange="uploadExcel(this)">
         <button class="theme-toggle" onclick="toggleTheme()" title="Ganti tema"><i class="fas fa-moon" id="themeIcon"></i></button>
+        <button class="theme-toggle" id="btnLogout" onclick="doLogout()" title="Keluar / Logout" aria-label="Keluar" style="display:none"><i class="fas fa-right-from-bracket"></i></button>
       </div>
     </header>
 
@@ -181,6 +182,10 @@
     <div class="setting-row">
       <div class="sr-info"><h4>Cek Koneksi WhatsApp</h4><p>Periksa status koneksi bot saat ini.</p></div>
       <button class="btn btn-ghost btn-sm" onclick="refreshWA(true)"><i class="fas fa-arrows-rotate"></i> Cek</button>
+    </div>
+    <div class="setting-row">
+      <div class="sr-info"><h4>Kosongkan Database</h4><p>Hapus seluruh data Debitur &amp; Leads yang sedang dimuat di dashboard (Template &amp; Pengaturan tetap aman).</p></div>
+      <button class="btn btn-danger btn-sm" onclick="clearDatabase()"><i class="fas fa-trash-can"></i> Kosongkan</button>
     </div>
     <div class="setting-row">
       <div class="sr-info"><h4>Reset WhatsApp</h4><p>Hapus sesi & generate QR baru.</p></div>
@@ -845,6 +850,26 @@ async function saveSettings(){const v=parseInt($('setDelay').value);if(!v||v<1){
   const autoRefreshOnTab=$('setAutoRefreshOnTab')?$('setAutoRefreshOnTab').checked:false;
   try{const payload={messageDelay:v,randomJitter:jitter,rowsPerPage,confirmBulk,autoRefreshOnTab};const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const j=await r.json();if(j.error)throw new Error(j.error);Object.assign(settings,payload);PER=rowsPerPage;toast('Pengaturan tersimpan');if(TABS.includes(activeTab))render(activeTab,1);}catch(e){toast('Gagal: '+e.message,false);}}
 async function clearLogs(){if(!confirm('Hapus semua riwayat pesan?'))return;try{await fetch('/api/clear-logs',{method:'POST'});messagesCache=[];renderRiwayat();toast('Riwayat dihapus');}catch(e){toast('Gagal hapus riwayat',false);}}
+async function clearDatabase(){
+  if(!confirm('Kosongkan seluruh data Debitur & Leads dari dashboard?\n(Template pesan & Pengaturan tetap aman)'))return;
+  try{
+    const r=await fetch('/api/clear-database',{method:'POST'});
+    const j=await r.json();
+    if(!r.ok||j.error)throw new Error(j.error||'Gagal mengosongkan database');
+    DB={debitur:[],leads:[]};
+    TABS.forEach(t=>{selected[t].clear();pages[t]=1;});
+    updateStatCards();
+    if(TABS.includes(activeTab))render(activeTab,1);
+    if(activeTab==='analytics')renderAnalytics();
+    toast('Database berhasil dikosongkan');
+  }catch(e){toast('Gagal: '+e.message,false);}
+}
+async function doLogout(){
+  if(!confirm('Keluar dari Remindo Tools?'))return;
+  try{await fetch('/api/auth/logout',{method:'POST'});}catch(e){}
+  window.location.replace('/login.html');
+}
+fetch('/api/auth/status').then(r=>r.json()).then(j=>{if(j.enabled&&$('btnLogout'))$('btnLogout').style.display='';}).catch(()=>{});
 
 async function loadDB(){try{const r=await fetch('/api/database');const j=await r.json();DB={debitur:j.debitur||[],leads:j.leads||[]};const mksByPhone={};DB.debitur.forEach(d=>{const k=String(d.CU_HPNO||'').trim();if(k)mksByPhone[k]=String(d.nama_mks||'').trim();});DB.debitur.forEach((d,i)=>{if(d._id===undefined)d._id=d.acctno??i;});const mksByName={};DB.debitur.forEach(d=>{const k=String(d.nama||'').trim().toUpperCase();if(k&&!mksByName[k])mksByName[k]=String(d.nama_mks||'').trim();});DB.leads.forEach((l,i)=>{if(l._id===undefined)l._id=i;const byHp=mksByPhone[String(l['No HP']||'').trim()];const byName=mksByName[String(l['Nama Debitur']||'').trim().toUpperCase()];l._pengelola=l['PENGELOLA']||byHp||byName||l.nama_mks||'';});updateStatCards();if(TABS.includes(activeTab))render(activeTab,pages[activeTab]||1);}catch(e){toast('Gagal load database',false);}}
 async function loadDbAuto(){toast('Memuat Database.xlsx...');try{const r=await fetch('/api/upload-database-auto',{method:'POST'});const j=await r.json();if(j.error)throw new Error(j.error);toast(j.message||'Database dimuat');await loadDB();}catch(e){toast('Gagal: '+e.message,false);}}

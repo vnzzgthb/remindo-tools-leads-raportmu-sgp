@@ -281,8 +281,9 @@ docker compose --profile cloudflare up -d --build
 | `HOST` | `0.0.0.0` | Interface bind (`127.0.0.1` untuk khusus perangkat lokal) |
 | `TZ` | `Asia/Jakarta` | Zona waktu untuk jadwal jatuh tempo & cron |
 | `DATA_DIR` | *(folder root)* | Folder penyimpanan `data.json` & `send-logs.json` (otomatis `/app/storage` di Docker) |
-| `APP_USER` | *(kosong)* | Username Basic Auth (opsional, disarankan jika online via Cloudflare) |
-| `APP_PASS` | *(kosong)* | Password Basic Auth (opsional, isi bersama `APP_USER`) |
+| `AUTH_ENABLED` | `true` | Aktifkan halaman login (`false` untuk menonaktifkan login) |
+| `APP_USER` | `admin` | Username halaman login Remindo Tools |
+| `APP_PASS` | `remindo123` | Password halaman login Remindo Tools (**segera ganti di `.env`**) |
 | `CLOUDFLARE_TUNNEL_TOKEN` | *(kosong)* | Token Cloudflare Tunnel untuk `docker compose --profile cloudflare` |
 
 ---

@@ -10,8 +10,9 @@ services:
       - HOST=0.0.0.0
       - TZ=${TZ:-Asia/Jakarta}
       - DATA_DIR=/app/storage
-      - APP_USER=${APP_USER:-}
-      - APP_PASS=${APP_PASS:-}
+      - AUTH_ENABLED=${AUTH_ENABLED:-true}
+      - APP_USER=${APP_USER:-admin}
+      - APP_PASS=${APP_PASS:-remindo123}
     volumes:
       - ./Database:/app/Database
       - ./auth_info_baileys:/app/auth_info_baileys

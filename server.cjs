@@ -1,4 +1,5 @@
 require('dotenv').config();
+const crypto = require('crypto');
 const express = require('express');
 const fileUpload = require('express-fileupload');
 const cors = require('cors');
@@ -190,21 +191,132 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, uptime: Math.floor(process.uptime()), timestamp: new Date().toISOString() });
 });
 
-// Optional HTTP Basic Auth (enable by setting APP_USER and APP_PASS in .env)
-if (process.env.APP_USER && process.env.APP_PASS) {
-  app.use((req, res, next) => {
-    const hdr = req.headers.authorization || '';
-    if (hdr.startsWith('Basic ')) {
-      const decoded = Buffer.from(hdr.slice(6), 'base64').toString('utf8');
-      const idx = decoded.indexOf(':');
-      const user = idx >= 0 ? decoded.slice(0, idx) : '';
-      const pass = idx >= 0 ? decoded.slice(idx + 1) : '';
-      if (user === process.env.APP_USER && pass === process.env.APP_PASS) return next();
+// ============================================================================
+// AUTHENTICATION (Custom Login Page + Signed HttpOnly Cookie + Basic Auth)
+// Atur di file .env: APP_USER, APP_PASS, AUTH_ENABLED (default: true)
+// ============================================================================
+const AUTH_ENABLED = String(process.env.AUTH_ENABLED ?? 'true').toLowerCase() !== 'false';
+const APP_USER = process.env.APP_USER || 'admin';
+const APP_PASS = process.env.APP_PASS || 'remindo123';
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update(`${APP_USER}:${APP_PASS}:remindo-salt`).digest('hex');
+const COOKIE_NAME = 'remindo_session';
+
+function safeEq(a, b) {
+  const ba = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+function makeSessionToken(user) {
+  const payload = Buffer.from(JSON.stringify({ u: user, iat: Date.now() })).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (!token || !token.includes('.')) return null;
+  const [payload, sig] = token.split('.');
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  if (!safeEq(sig, expected)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!data || !safeEq(data.u, APP_USER)) return null;
+    return data.u;
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(req) {
+  const out = {};
+  const raw = req.headers.cookie || '';
+  raw.split(';').forEach(part => {
+    const idx = part.indexOf('=');
+    if (idx > 0) {
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      out[k] = decodeURIComponent(v);
     }
-    res.set('WWW-Authenticate', 'Basic realm="Remindo Tools"');
-    return res.status(401).send('Authentication required.');
+  });
+  return out;
+}
+
+function isAuthenticated(req) {
+  if (!AUTH_ENABLED) return true;
+  const cookies = parseCookies(req);
+  if (verifySessionToken(cookies[COOKIE_NAME])) return true;
+  const hdr = req.headers.authorization || '';
+  if (hdr.startsWith('Basic ')) {
+    const decoded = Buffer.from(hdr.slice(6), 'base64').toString('utf8');
+    const idx = decoded.indexOf(':');
+    const user = idx >= 0 ? decoded.slice(0, idx) : '';
+    const pass = idx >= 0 ? decoded.slice(idx + 1) : '';
+    if (safeEq(user, APP_USER) && safeEq(pass, APP_PASS)) return true;
+  }
+  return false;
+}
+
+app.get('/api/auth/status', (req, res) => {
+  res.json({ enabled: AUTH_ENABLED, authenticated: isAuthenticated(req), user: isAuthenticated(req) ? APP_USER : null });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const { username, password } = req.body || {};
+  if (safeEq(username, APP_USER) && safeEq(password, APP_PASS)) {
+    const token = makeSessionToken(APP_USER);
+    const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+    const attrs = [
+      `${COOKIE_NAME}=${encodeURIComponent(token)}`,
+      'HttpOnly',
+      'SameSite=Lax',
+      'Path=/',
+      'Max-Age=604800',
+      isHttps ? 'Secure' : ''
+    ].filter(Boolean).join('; ');
+    res.setHeader('Set-Cookie', attrs);
+    return res.json({ success: true, user: APP_USER });
+  }
+  return res.status(401).json({ error: 'Username atau password salah' });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+  res.json({ success: true });
+});
+
+app.get('/login', (req, res) => {
+  if (!AUTH_ENABLED || isAuthenticated(req)) return res.redirect('/');
+  res.sendFile(join(__dirname, 'public', 'login.html'));
+});
+
+if (AUTH_ENABLED) {
+  app.use((req, res, next) => {
+    const p = req.path;
+    if (p === '/login.html' || p === '/login' || p === '/styles.css' || p === '/api/health' || p === '/api/auth/login' || p === '/api/auth/status') {
+      return next();
+    }
+    if (isAuthenticated(req)) return next();
+    if (p.startsWith('/api/')) {
+      return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+    }
+    return res.redirect('/login.html');
   });
 }
+
+// Clear / empty database (debitur & leads only; keeps templates, settings & logs)
+app.post('/api/clear-database', (req, res) => {
+  try {
+    const data = loadData();
+    data.debitur = [];
+    data.leads = [];
+    saveData(data);
+    addLog('Database dikosongkan (Debitur & Leads)', 'warning');
+    res.json({ success: true, message: 'Database berhasil dikosongkan' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 app.use(express.static(join(__dirname, 'public')));
 
