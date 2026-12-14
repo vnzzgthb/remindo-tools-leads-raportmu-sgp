@@ -10,6 +10,7 @@ Database/*
 data.json
 send-logs.json
 users.json
+device-locks.json
 storage/
 contoh_nasabah.xlsx
 sample_nasabah.xlsx

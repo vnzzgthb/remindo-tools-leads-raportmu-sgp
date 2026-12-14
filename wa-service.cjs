@@ -2,25 +2,52 @@ const { join } = require('path');
 const { rmSync, existsSync, readdirSync, mkdirSync } = require('fs');
 const pino = require('pino');
 
-const AUTH_DIR = join(__dirname, 'auth_info_baileys');
+const AUTH_BASE_DIR = join(__dirname, 'auth_info_baileys');
+const logger = pino({ level: 'silent' });
 
-function clearAuthDir() {
-  if (!existsSync(AUTH_DIR)) {
-    mkdirSync(AUTH_DIR, { recursive: true });
-    return;
-  }
-  // Remove contents inside AUTH_DIR (never rmdir AUTH_DIR itself — avoids EBUSY on Docker bind mounts)
-  for (const entry of readdirSync(AUTH_DIR)) {
-    rmSync(join(AUTH_DIR, entry), { recursive: true, force: true });
-  }
+// Per-user isolated WhatsApp sessions: sessionKey -> state
+const sessions = new Map();
+
+function safeKey(sessionKey) {
+  const clean = String(sessionKey || 'admin').replace(/[^a-zA-Z0-9_-]/g, '_');
+  return clean || 'admin';
 }
 
-let sock = null;
-let qrCode = null;
-let connectionStatus = 'disconnected';
-let isInitializing = false;
+function getSessionDir(sessionKey) {
+  return join(AUTH_BASE_DIR, safeKey(sessionKey));
+}
 
-const logger = pino({ level: 'silent' });
+function hasSavedCreds(sessionKey) {
+  return existsSync(join(getSessionDir(sessionKey), 'creds.json'));
+}
+
+function getOrCreateState(sessionKey) {
+  const key = safeKey(sessionKey);
+  if (!sessions.has(key)) {
+    sessions.set(key, {
+      key,
+      sock: null,
+      qrCode: null,
+      connectionStatus: 'disconnected',
+      isInitializing: false,
+      reconnectTimer: null,
+      destroyed: false
+    });
+  }
+  return sessions.get(key);
+}
+
+function clearAuthDir(sessionKey) {
+  const dir = getSessionDir(sessionKey);
+  if (!existsSync(dir)) {
+    mkdirSync(dir, { recursive: true });
+    return;
+  }
+  // Remove contents inside dir (never rmdir AUTH_BASE_DIR — avoids EBUSY on Docker bind mounts)
+  for (const entry of readdirSync(dir)) {
+    rmSync(join(dir, entry), { recursive: true, force: true });
+  }
+}
 
 function formatPhone(phone) {
   let clean = String(phone || '').replace(/\D/g, '');
@@ -30,23 +57,25 @@ function formatPhone(phone) {
   return clean;
 }
 
-async function initWhatsApp() {
-  if (isInitializing) return sock;
-  isInitializing = true;
-  
+async function initWhatsApp(sessionKey = 'admin') {
+  const st = getOrCreateState(sessionKey);
+  if (st.isInitializing) return st.sock;
+  if (st.sock && (st.connectionStatus === 'connected' || st.connectionStatus === 'connecting' || st.connectionStatus === 'qr_ready')) {
+    return st.sock;
+  }
+  st.isInitializing = true;
+  st.destroyed = false;
+
   try {
-    console.log('🔄 Initializing WhatsApp connection...');
-    
-    // Dynamic import untuk Baileys ES module
+    console.log(`🔄 [${st.key}] Initializing WhatsApp connection...`);
     const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, Browsers } = await import('baileys');
-    
-    if (!existsSync(AUTH_DIR)) mkdirSync(AUTH_DIR, { recursive: true });
-    const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-    const { version, isLatest } = await fetchLatestBaileysVersion();
 
-    console.log(`Using Baileys version:`, version, isLatest ? '(latest)' : '(outdated)');
+    const dir = getSessionDir(st.key);
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+    const { state, saveCreds } = await useMultiFileAuthState(dir);
+    const { version } = await fetchLatestBaileysVersion();
 
-    sock = makeWASocket({
+    const sock = makeWASocket({
       version,
       logger,
       auth: state,
@@ -55,110 +84,129 @@ async function initWhatsApp() {
       markOnlineOnConnect: true,
       generateHighQualityLinkPreview: true
     });
+    st.sock = sock;
 
     sock.ev.on('connection.update', async (update) => {
+      if (st.destroyed || st.sock !== sock) return;
       const { connection, lastDisconnect, qr } = update;
 
       if (qr) {
-        qrCode = qr;
-        connectionStatus = 'qr_ready';
-        console.log('📱 QR Code ready. Scan untuk login WhatsApp.');
+        st.qrCode = qr;
+        st.connectionStatus = 'qr_ready';
+        console.log(`📱 [${st.key}] QR Code ready.`);
       }
 
       if (connection === 'connecting') {
-        connectionStatus = 'connecting';
-        console.log('🔄 WhatsApp connecting...');
+        st.connectionStatus = 'connecting';
       }
 
       if (connection === 'open') {
-        connectionStatus = 'connected';
-        qrCode = null;
-        console.log('✅ WhatsApp Connected Successfully');
+        st.connectionStatus = 'connected';
+        st.qrCode = null;
+        console.log(`✅ [${st.key}] WhatsApp Connected`);
       }
 
       if (connection === 'close') {
-        connectionStatus = 'disconnected';
-        qrCode = null;
+        st.connectionStatus = 'disconnected';
+        st.qrCode = null;
+        st.sock = null;
+        if (st.destroyed) return;
         const statusCode = lastDisconnect?.error?.output?.statusCode;
         const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
         if (shouldReconnect) {
-          console.log('🔁 Reconnecting in 3 seconds...');
-          setTimeout(() => initWhatsApp(), 3000);
+          st.reconnectTimer = setTimeout(() => {
+            if (!st.destroyed) initWhatsApp(st.key);
+          }, 3000);
         } else {
-          console.log('❌ Logged out. Clearing auth & regenerating QR...');
-          try {
-            clearAuthDir();
-          } catch (e) {
-            console.error('Error clearing auth:', e.message);
-          }
-          setTimeout(() => initWhatsApp(), 2000);
+          console.log(`❌ [${st.key}] Logged out. Clearing auth...`);
+          try { clearAuthDir(st.key); } catch (e) { console.error(`[${st.key}] Error clearing auth:`, e.message); }
+          st.reconnectTimer = setTimeout(() => {
+            if (!st.destroyed) initWhatsApp(st.key);
+          }, 2000);
         }
       }
     });
 
     sock.ev.on('creds.update', saveCreds);
-    
-    sock.ev.on('messages.upsert', ({ messages }) => {
-      messages.forEach(msg => {
-        if (msg.message && msg.key.remoteJid) {
-          console.log(`📨 Received from ${msg.key.remoteJid}`);
-        }
-      });
-    });
 
     return sock;
   } catch (err) {
-    console.error('❌ Error initializing WhatsApp:', err.message);
-    connectionStatus = 'error';
+    console.error(`❌ [${st.key}] Error initializing WhatsApp:`, err.message);
+    st.connectionStatus = 'error';
     return null;
   } finally {
-    isInitializing = false;
+    st.isInitializing = false;
   }
 }
 
-async function resetWhatsApp() {
-  try {
-    if (sock) {
-      try { sock.end(); } catch (e) {}
-      sock = null;
+async function disconnectAndClearSession(sessionKey = 'admin') {
+  const key = safeKey(sessionKey);
+  const st = sessions.get(key);
+  if (st) {
+    st.destroyed = true;
+    if (st.reconnectTimer) {
+      clearTimeout(st.reconnectTimer);
+      st.reconnectTimer = null;
     }
-    qrCode = null;
-    connectionStatus = 'disconnected';
-    clearAuthDir();
-    console.log('✅ WhatsApp session cleared. Reinitializing...');
-    await initWhatsApp();
+    if (st.sock) {
+      const s = st.sock;
+      st.sock = null;
+      try { await s.logout(); } catch (_) {}
+      try { s.end(); } catch (_) {}
+    }
+    st.qrCode = null;
+    st.connectionStatus = 'disconnected';
+    sessions.delete(key);
+  }
+  try {
+    clearAuthDir(key);
+  } catch (err) {
+    console.error(`[${key}] Clear auth dir error:`, err.message);
+  }
+  console.log(`🔒 [${key}] WhatsApp session disconnected & cleared.`);
+  return true;
+}
+
+async function resetWhatsApp(sessionKey = 'admin') {
+  try {
+    await disconnectAndClearSession(sessionKey);
+    await initWhatsApp(sessionKey);
     return true;
   } catch (err) {
-    console.error('Reset WA error:', err.message);
+    console.error(`[${safeKey(sessionKey)}] Reset WA error:`, err.message);
     return false;
   }
 }
 
-function getQRCode() {
-  return qrCode;
+function getQRCode(sessionKey = 'admin') {
+  return sessions.get(safeKey(sessionKey))?.qrCode || null;
 }
 
-function getConnectionStatus() {
-  return connectionStatus;
+function getConnectionStatus(sessionKey = 'admin') {
+  return sessions.get(safeKey(sessionKey))?.connectionStatus || 'disconnected';
 }
 
-function getMyNumber() {
-  if (sock && sock.user) {
-    return sock.user.id;
-  }
-  return null;
+function getMyNumber(sessionKey = 'admin') {
+  const st = sessions.get(safeKey(sessionKey));
+  return st?.sock?.user?.id || null;
 }
 
-async function checkNumberActive(phone) {
-  if (!sock || connectionStatus !== 'connected') {
-    throw new Error(`WhatsApp not connected. Status: ${connectionStatus}`);
+function isConnected(sessionKey = 'admin') {
+  const st = sessions.get(safeKey(sessionKey));
+  return Boolean(st && st.connectionStatus === 'connected' && st.sock);
+}
+
+async function checkNumberActive(sessionKey = 'admin', phone) {
+  const st = sessions.get(safeKey(sessionKey));
+  if (!st || !st.sock || st.connectionStatus !== 'connected') {
+    throw new Error(`WhatsApp tidak terhubung. Status: ${st?.connectionStatus || 'disconnected'}`);
   }
   const clean = formatPhone(phone);
   if (!clean || clean.length < 9) {
     return { exists: false, clean, reason: 'Nomor HP kosong atau tidak valid' };
   }
   try {
-    const results = await sock.onWhatsApp(clean);
+    const results = await st.sock.onWhatsApp(clean);
     if (results && results[0] && results[0].exists) {
       return { exists: true, clean, jid: results[0].jid };
     }
@@ -168,19 +216,17 @@ async function checkNumberActive(phone) {
   }
 }
 
-async function sendMessage(phone, message, media = null) {
-  if (!sock) {
-    throw new Error(`Socket not initialized. Status: ${connectionStatus}`);
-  }
-  
-  if (connectionStatus !== 'connected') {
-    throw new Error(`WhatsApp not connected. Status: ${connectionStatus}`);
+async function sendMessage(sessionKey = 'admin', phone, message, media = null) {
+  const key = safeKey(sessionKey);
+  const st = sessions.get(key);
+  if (!st || !st.sock || st.connectionStatus !== 'connected') {
+    throw new Error(`WhatsApp tidak terhubung. Status: ${st?.connectionStatus || 'disconnected'}`);
   }
 
   try {
-    const check = await checkNumberActive(phone);
+    const check = await checkNumberActive(key, phone);
     if (!check.exists) {
-      console.log(`⏭️ Skip ${phone}: ${check.reason}`);
+      console.log(`⏭️ [${key}] Skip ${phone}: ${check.reason}`);
       return {
         success: false,
         notRegistered: true,
@@ -189,33 +235,28 @@ async function sendMessage(phone, message, media = null) {
       };
     }
 
-    const myNum = sock.user?.id?.split(':')[0] || 'unknown';
+    const myNum = st.sock.user?.id?.split(':')[0] || 'unknown';
     const jid = check.jid || `${check.clean}@s.whatsapp.net`;
-    
-    console.log(`📱 Logged in as: ${myNum} | 📤 Sending${media?.buffer ? ' image' : ''} to: ${jid}`);
-    
+
+    console.log(`📱 [${key}:${myNum}] 📤 Sending${media?.buffer ? ' image' : ''} to: ${jid}`);
+
     const payload = media && media.buffer
       ? { image: media.buffer, mimetype: media.mimetype || 'image/jpeg', caption: message || '' }
       : { text: message };
-    const result = await sock.sendMessage(jid, payload);
-    
-    console.log(`✅ Message sent to ${check.clean}`, result.key);
+    const result = await st.sock.sendMessage(jid, payload);
+
     return { success: true, jid, messageId: result.key.id, myNumber: myNum };
-    
   } catch (err) {
-    const errMsg = err.message || String(err);
-    console.error(`❌ Failed to send message to ${phone}:`, errMsg);
+    console.error(`❌ [${key}] Failed to send message to ${phone}:`, err.message || String(err));
     throw err;
   }
-}
-
-function isConnected() {
-  return connectionStatus === 'connected' && sock !== null;
 }
 
 module.exports = {
   initWhatsApp,
   resetWhatsApp,
+  disconnectAndClearSession,
+  hasSavedCreds,
   formatPhone,
   checkNumberActive,
   getQRCode,

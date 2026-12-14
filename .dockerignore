@@ -6,6 +6,7 @@ Database/Database.xlsx
 data.json
 send-logs.json
 users.json
+device-locks.json
 storage
 backups
 public/backup

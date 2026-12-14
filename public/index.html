@@ -47,7 +47,7 @@
         <div class="nav-group-lbl">Sistem</div>
         <button class="tab" data-tab="analytics" onclick="switchTab('analytics')"><i class="fas fa-chart-line"></i> Analitik</button>
         <button class="tab admin-only" data-tab="users" onclick="switchTab('users')"><i class="fas fa-users-gear"></i> Akun Operator</button>
-        <button class="tab admin-only" data-tab="wa" onclick="switchTab('wa')"><i class="fab fa-whatsapp"></i> WhatsApp</button>
+        <button class="tab" data-tab="wa" onclick="switchTab('wa')"><i class="fab fa-whatsapp"></i> WhatsApp</button>
         <button class="tab admin-only" data-tab="settings" onclick="switchTab('settings')"><i class="fas fa-sliders"></i> Pengaturan</button>
       </div>
     </nav>
@@ -233,7 +233,7 @@
       <div class="wa-status d" id="waStatus">Memuat status...</div>
       <div class="muted" id="waBotNum" style="font-size:13px"></div>
       <div id="qrBox"></div>
-      <div class="hint" id="waHint">Jika <b>qr_ready</b>, scan QR di atas via WhatsApp HP:<br><b>WhatsApp → Perangkat Tertaut → Tautkan Perangkat</b></div>
+      <div class="hint" id="waHint">Sesi WhatsApp ini <b>khusus untuk akun Anda sendiri</b> (1 akun = 1 WhatsApp). Jika akun di-login dari perangkat berbeda, WhatsApp otomatis keluar dan wajib scan QR ulang.<br>Saat <b>qr_ready</b>, scan lewat HP: <b>WhatsApp → Perangkat Tertaut → Tautkan Perangkat</b></div>
       <div style="display:flex;gap:10px">
         <button class="btn btn-ghost btn-sm" onclick="refreshWA(true)"><i class="fas fa-arrows-rotate"></i> Refresh</button>
         <button class="btn btn-danger btn-sm" onclick="resetWA()"><i class="fas fa-rotate"></i> Reset / QR Baru</button>
@@ -1132,7 +1132,7 @@ function applyRoleUI(u){
       pill.innerHTML=`<i class="fas fa-shield-halved"></i> Admin Utama`;
     }
   }
-  if(isOp&&['users','wa','settings'].includes(activeTab))switchTab('hariini');
+  if(isOp&&['users','settings'].includes(activeTab))switchTab('hariini');
 }
 function checkAuthStatus(){
   fetch('/api/auth/status').then(r=>r.json()).then(j=>{

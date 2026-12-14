@@ -19,6 +19,7 @@ if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
 const DATA_FILE = join(DATA_DIR, 'data.json');
 const LOGS_FILE = join(DATA_DIR, 'send-logs.json');
 const USERS_FILE = join(DATA_DIR, 'users.json');
+const DEVICE_LOCKS_FILE = join(DATA_DIR, 'device-locks.json');
 
 // Load templates from file
 let customTemplates = {};
@@ -213,6 +214,27 @@ const SESSION_TTL_MIN = Math.max(1, parseInt(process.env.SESSION_TTL_MINUTES || 
 const SESSION_TTL_MS = SESSION_TTL_MIN * 60 * 1000;
 const SESSION_SECRET = (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
 const COOKIE_NAME = 'remindo_session';
+const DEVICE_COOKIE = 'remindo_dev';
+
+function getSessionKey(authUser) {
+  if (!authUser || authUser.role === 'admin') return 'admin';
+  const raw = String(authUser.id || authUser.username || 'op').replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `op_${raw}`;
+}
+
+function loadDeviceLocks() {
+  try {
+    if (existsSync(DEVICE_LOCKS_FILE)) {
+      const parsed = JSON.parse(readFileSync(DEVICE_LOCKS_FILE, 'utf8'));
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    }
+  } catch (_) {}
+  return {};
+}
+
+function saveDeviceLocks(locks) {
+  writeFileSync(DEVICE_LOCKS_FILE, JSON.stringify(locks, null, 2));
+}
 
 function safeEq(a, b) {
   const ba = Buffer.from(String(a || ''));
@@ -282,9 +304,9 @@ function adminProfile() {
   return { username: APP_USER, name: 'Admin Utama', role: 'admin', pengelola: '', expiresAt: null, durationLabel: 'Lifetime' };
 }
 
-function makeSessionToken(userObj) {
+function makeSessionToken(userObj, deviceId = '') {
   const now = Date.now();
-  const payload = Buffer.from(JSON.stringify({ u: userObj.username, r: userObj.role, iat: now, exp: now + SESSION_TTL_MS })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ u: userObj.username, r: userObj.role, dev: deviceId, iat: now, exp: now + SESSION_TTL_MS })).toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
@@ -297,23 +319,31 @@ function verifySessionToken(token) {
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!data || !data.exp || Date.now() > data.exp) return null;
+    let profile = null;
     if (data.r === 'admin') {
-      return safeEq(data.u, APP_USER) ? adminProfile() : null;
-    }
-    if (data.r === 'operator') {
+      if (safeEq(data.u, APP_USER)) profile = adminProfile();
+    } else if (data.r === 'operator') {
       const op = loadUsers().find(u => safeEq(u.username.toLowerCase(), String(data.u || '').toLowerCase()));
-      if (!op || !op.active || isUserExpired(op)) return null;
-      return {
-        id: op.id,
-        username: op.username,
-        name: op.name,
-        role: 'operator',
-        pengelola: op.pengelola || '',
-        expiresAt: op.expiresAt || null,
-        durationLabel: op.durationLabel || 'Lifetime'
-      };
+      if (op && op.active && !isUserExpired(op)) {
+        profile = {
+          id: op.id,
+          username: op.username,
+          name: op.name,
+          role: 'operator',
+          pengelola: op.pengelola || '',
+          expiresAt: op.expiresAt || null,
+          durationLabel: op.durationLabel || 'Lifetime'
+        };
+      }
     }
-    return null;
+    if (!profile) return null;
+    // Enforce single active device per account: if logged in from another device, invalidate old session
+    const locks = loadDeviceLocks();
+    const lock = locks[getSessionKey(profile)];
+    if (lock && lock.deviceId && !safeEq(data.dev || '', lock.deviceId)) {
+      return null;
+    }
+    return profile;
   } catch {
     return null;
   }
@@ -410,30 +440,48 @@ app.get('/api/auth/status', (req, res) => {
   });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
 
   const { username, password } = req.body || {};
   const uname = String(username || '').trim();
   const pass = String(password || '');
   const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  const setSessionCookie = (userObj) => {
-    const token = makeSessionToken(userObj);
-    // Session-only cookie (no Max-Age): expires automatically when browser closes OR after SESSION_TTL_MINUTES
-    const attrs = [
-      `${COOKIE_NAME}=${encodeURIComponent(token)}`,
-      'HttpOnly',
-      'SameSite=Lax',
-      'Path=/',
-      isHttps ? 'Secure' : ''
-    ].filter(Boolean).join('; ');
-    res.setHeader('Set-Cookie', attrs);
+  const cookies = parseCookies(req);
+  const existingDev = /^[a-f0-9]{32}$/.test(cookies[DEVICE_COOKIE] || '') ? cookies[DEVICE_COOKIE] : '';
+  const deviceId = existingDev || crypto.randomBytes(16).toString('hex');
+
+  const finalizeLogin = async (userObj) => {
+    const sk = getSessionKey(userObj);
+    const locks = loadDeviceLocks();
+    const prev = locks[sk];
+    let deviceChanged = false;
+    if (prev && prev.deviceId && !safeEq(prev.deviceId, deviceId)) {
+      // Different device detected: auto-logout & wipe WhatsApp session for this account
+      deviceChanged = true;
+      await waService.disconnectAndClearSession(sk);
+      addLog(`🔒 Login perangkat baru (${userObj.username}) — sesi WhatsApp otomatis keluar`, 'warning');
+    }
+    locks[sk] = {
+      deviceId,
+      ua: String(req.headers['user-agent'] || '').slice(0, 120),
+      updatedAt: new Date().toISOString()
+    };
+    saveDeviceLocks(locks);
+
+    const token = makeSessionToken(userObj, deviceId);
+    const secureAttr = isHttps ? '; Secure' : '';
+    // Session-only auth cookie + persistent device ID cookie (1 year)
+    const sessionCookie = `${COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/${secureAttr}`;
+    const devCookie = `${DEVICE_COOKIE}=${deviceId}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${secureAttr}`;
+    res.setHeader('Set-Cookie', [sessionCookie, devCookie]);
+    return deviceChanged;
   };
 
   if (safeEq(uname, APP_USER) && safeEq(pass, APP_PASS)) {
     const admin = adminProfile();
-    setSessionCookie(admin);
-    return res.json({ success: true, user: admin.username, role: 'admin', name: admin.name, expiresAt: null });
+    const deviceChanged = await finalizeLogin(admin);
+    return res.json({ success: true, user: admin.username, role: 'admin', name: admin.name, expiresAt: null, deviceChanged });
   }
 
   const op = loadUsers().find(u => safeEq(u.username.toLowerCase(), uname.toLowerCase()));
@@ -445,8 +493,8 @@ app.post('/api/auth/login', (req, res) => {
       return res.status(403).json({ error: 'Masa aktif akun operator sudah berakhir. Hubungi Admin untuk perpanjangan.' });
     }
     const opProfile = { id: op.id, username: op.username, name: op.name, role: 'operator', pengelola: op.pengelola || '', expiresAt: op.expiresAt || null };
-    setSessionCookie(opProfile);
-    return res.json({ success: true, user: op.username, role: 'operator', name: op.name, expiresAt: op.expiresAt || null });
+    const deviceChanged = await finalizeLogin(opProfile);
+    return res.json({ success: true, user: op.username, role: 'operator', name: op.name, expiresAt: op.expiresAt || null, deviceChanged });
   }
 
   return res.status(401).json({ error: 'Username atau password salah' });
@@ -634,18 +682,25 @@ app.put('/api/users/:id', requireAdmin, (req, res) => {
       return res.status(400).json({ error: 'Password minimal 4 karakter' });
     }
     saveUsers(users);
+    if (active === false) {
+      waService.disconnectAndClearSession(`op_${String(u.id).replace(/[^a-zA-Z0-9_-]/g, '_')}`).catch(() => {});
+    }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.delete('/api/users/:id', requireAdmin, (req, res) => {
+app.delete('/api/users/:id', requireAdmin, async (req, res) => {
   try {
     const users = loadUsers();
     const next = users.filter(u => u.id !== req.params.id);
     if (next.length === users.length) return res.status(404).json({ error: 'Akun tidak ditemukan' });
     saveUsers(next);
+    const sk = `op_${String(req.params.id).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+    await waService.disconnectAndClearSession(sk).catch(() => {});
+    const locks = loadDeviceLocks();
+    if (locks[sk]) { delete locks[sk]; saveDeviceLocks(locks); }
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -686,7 +741,7 @@ async function checkOverdueBills() {
     if (bill.status !== 'sent' && daysDiff >= -3 && daysDiff <= 3) {
       try {
         const message = `Halo ${customer.name}, tagihan Anda sebesar Rp ${customer.amount} jatuh tempo pada ${bill.dueDate}. Mohon segera lakukan pembayaran.`;
-        await waService.sendMessage(customer.phone, message);
+        await waService.sendMessage('admin', customer.phone, message);
 
         // Update bill status
         bill.status = 'sent';
@@ -718,8 +773,11 @@ let whatsappClient = null;
 
 async function initializeWhatsApp() {
   try {
-    whatsappClient = await waService.initWhatsApp();
-    console.log('✅ WhatsApp service initialized');
+    // Only auto-reconnect admin session if already paired; all user sessions initialize lazily per-user
+    if (waService.hasSavedCreds('admin')) {
+      whatsappClient = await waService.initWhatsApp('admin');
+      console.log('✅ Admin WhatsApp session restored');
+    }
     return true;
   } catch (err) {
     console.error('❌ Failed to initialize WhatsApp:', err.message);
@@ -729,10 +787,11 @@ async function initializeWhatsApp() {
 
 // Routes
 app.get('/api/status', (req, res) => {
+  const sk = getSessionKey(req.authUser);
   res.json({ 
     status: 'running', 
     timestamp: new Date(),
-    whatsapp: waService.isConnected()
+    whatsapp: waService.isConnected(sk)
   });
 });
 
@@ -793,9 +852,10 @@ app.post('/api/send-message', async (req, res) => {
     let sendResult = 'queued';
     let success = false;
 
-    if (waService.isConnected()) {
+    const sk = getSessionKey(req.authUser);
+    if (waService.isConnected(sk)) {
       try {
-        success = await waService.sendMessage(customer.phone, message);
+        success = await waService.sendMessage(sk, customer.phone, message);
         sendResult = success ? 'sent' : 'failed';
       } catch (e) {
         sendResult = 'failed: ' + e.message;
@@ -851,9 +911,10 @@ app.post('/api/send-bulk', async (req, res) => {
       let success = false;
       let sendResult = 'queued';
 
-      if (waService.isConnected()) {
+      const sk = getSessionKey(req.authUser);
+      if (waService.isConnected(sk)) {
         try {
-          success = await waService.sendMessage(customer.phone, template);
+          success = await waService.sendMessage(sk, customer.phone, template);
           sendResult = success ? 'sent' : 'failed';
         } catch (e) {
           sendResult = 'failed: ' + e.message;
@@ -965,13 +1026,17 @@ app.get('/api/bills', (req, res) => {
   res.json(data.bills);
 });
 
-// API endpoint to get QR code
-app.get('/api/qr-code', requireAdmin, (req, res) => {
-  const qr = waService.getQRCode();
+// API endpoint to get QR code (isolated per logged-in user)
+app.get('/api/qr-code', (req, res) => {
+  const sk = getSessionKey(req.authUser);
+  if (waService.getConnectionStatus(sk) === 'disconnected') {
+    waService.initWhatsApp(sk).catch(() => {});
+  }
+  const qr = waService.getQRCode(sk);
   if (qr) {
     res.json({ qrText: qr });
   } else {
-    res.json({ qrText: null, status: waService.isConnected() ? 'connected' : 'waiting' });
+    res.json({ qrText: null, status: waService.isConnected(sk) ? 'connected' : 'waiting' });
   }
 });
 
@@ -1329,16 +1394,21 @@ app.post('/api/settings', requireAdmin, (req, res) => {
   }
 });
 
-// Get bot account info
+// Get bot account info (isolated per logged-in user)
 app.get('/api/bot-info', (req, res) => {
   try {
-    const myNumber = waService.getMyNumber();
-    const status = waService.getConnectionStatus();
-    const isConnected = waService.isConnected();
+    const sk = getSessionKey(req.authUser);
+    if (waService.getConnectionStatus(sk) === 'disconnected' && waService.hasSavedCreds(sk)) {
+      waService.initWhatsApp(sk).catch(() => {});
+    }
+    const myNumber = waService.getMyNumber(sk);
+    const status = waService.getConnectionStatus(sk);
+    const isConnected = waService.isConnected(sk);
     res.json({
       botNumber: myNumber || 'Belum login',
       status,
       isConnected,
+      sessionOwner: req.authUser?.username || 'admin',
       timestamp: new Date().toISOString()
     });
   } catch (err) {
@@ -1421,10 +1491,11 @@ app.post('/api/send-message-direct', async (req, res) => {
     let errorMsg = '';
     let notRegistered = false;
     
-    if (waService.isConnected()) {
+    const sk = getSessionKey(req.authUser);
+    if (waService.isConnected(sk)) {
       try {
         addLog(`Cek keaktifan nomor ${phone}...`, 'info', name);
-        const checkResult = await waService.checkNumberActive(phone);
+        const checkResult = await waService.checkNumberActive(sk, phone);
         
         if (!checkResult.exists) {
           notRegistered = true;
@@ -1432,7 +1503,7 @@ app.post('/api/send-message-direct', async (req, res) => {
           errorMsg = checkResult.reason || 'Nomor tidak terdaftar di WhatsApp';
           addLog(`⏭️ SKIP: Nomor tidak aktif`, 'warning', `${name} (${phone}) - ${errorMsg}`);
         } else {
-          const result = await waService.sendMessage(phone, message || '', media);
+          const result = await waService.sendMessage(sk, phone, message || '', media);
           success = result.success;
           status = success ? 'sent' : 'failed';
           errorMsg = result.error || '';
@@ -1451,7 +1522,7 @@ app.post('/api/send-message-direct', async (req, res) => {
     } else {
       status = 'disconnected';
       errorMsg = 'WhatsApp not connected';
-      addLog(`❌ WhatsApp tidak terhubung`, 'warning', 'Status: ' + waService.getConnectionStatus());
+      addLog(`❌ WhatsApp tidak terhubung`, 'warning', 'Status: ' + waService.getConnectionStatus(sk));
     }
     
     // Log message
@@ -1593,10 +1664,11 @@ app.get('/api/database', (req, res) => {
   }
 });
 
-// Reset WhatsApp connection
-app.post('/api/reset-whatsapp', requireAdmin, async (req, res) => {
+// Reset WhatsApp connection (isolated: resets ONLY current logged-in user's WhatsApp)
+app.post('/api/reset-whatsapp', async (req, res) => {
   try {
-    const success = await waService.resetWhatsApp();
+    const sk = getSessionKey(req.authUser);
+    const success = await waService.resetWhatsApp(sk);
     res.json({ success, message: success ? 'WhatsApp reset & generating new QR' : 'Reset failed' });
   } catch (err) {
     res.status(500).json({ error: err.message });
