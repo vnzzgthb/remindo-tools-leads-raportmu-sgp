@@ -5,6 +5,7 @@ auth_info_baileys
 Database/Database.xlsx
 data.json
 send-logs.json
+users.json
 storage
 backups
 public/backup

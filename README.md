@@ -9,6 +9,8 @@ Aplikasi web lokal & self-hosted untuk membantu tim penagihan dan sales membaca 
 - **Dashboard Penagihan Lengkap:** Kategori otomatis **Hari Ini**, **JT H+3**, **Overdue**, **Sulit Koleksi**, dan **Leads**.
 - **Analitik & Grafik Interaktif:** Tren jatuh tempo & overdue, kualitas kolektibilitas (KOL 1–5), distribusi produk (KUR/KUM), serta performa follow-up per pengelola.
 - **Broadcast & Template Custom:** Mendukung placeholder dinamis (`{nama}`, `{produk}`, `{tgl}`, `{angsuran}`, `{tunggakan}`, `{hari_tunggak}`, `{kol}`, `{agen}`, `{limit}`, dll.) serta pengaturan jeda & jitter anti-spam.
+- **Multi-User (Admin Utama & Operator):** Kelola banyak akun Operator dengan batas masa aktif fleksibel (**1 hari, 2 hari, 30 hari, Custom, atau Lifetime**), pembatasan akses per pengelola, serta generator massal akun (auto-generate atau paste dari Google Form / Excel).
+- **Filter Pintar, Anti-Kirim Dobel & Export Excel:** Pencarian global lintas kolom + filter dropdown Produk/Pengelola/KOL/Tindakan, Duplicate Guard harian, kirim gambar/brosur, dan export laporan `.xlsx`.
 - **Integrasi WhatsApp Web (Baileys):** Cukup scan QR langsung dari menu **WhatsApp** di dashboard.
 - **Light Mode & Dark Mode:** Tampilan modern *Frosted Aqua-Teal Glassmorphism* dengan dukungan mode gelap.
 

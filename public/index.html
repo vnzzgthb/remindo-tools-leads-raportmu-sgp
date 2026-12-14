@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-<link rel="stylesheet" href="styles.css?v=20261212c">
+<link rel="stylesheet" href="styles.css?v=20261214a">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
@@ -45,8 +45,9 @@
 
         <div class="nav-group-lbl">Sistem</div>
         <button class="tab" data-tab="analytics" onclick="switchTab('analytics')"><i class="fas fa-chart-line"></i> Analitik</button>
-        <button class="tab" data-tab="wa" onclick="switchTab('wa')"><i class="fab fa-whatsapp"></i> WhatsApp</button>
-        <button class="tab" data-tab="settings" onclick="switchTab('settings')"><i class="fas fa-sliders"></i> Pengaturan</button>
+        <button class="tab admin-only" data-tab="users" onclick="switchTab('users')"><i class="fas fa-users-gear"></i> Akun Operator</button>
+        <button class="tab admin-only" data-tab="wa" onclick="switchTab('wa')"><i class="fab fa-whatsapp"></i> WhatsApp</button>
+        <button class="tab admin-only" data-tab="settings" onclick="switchTab('settings')"><i class="fas fa-sliders"></i> Pengaturan</button>
       </div>
     </nav>
 
@@ -66,11 +67,12 @@
           <span class="sep">/</span>
           <strong>Dashboard</strong>
         </div>
+        <span class="role-pill" id="userRolePill" style="display:none"></span>
       </div>
       <div class="hdr-actions">
-        <button class="btn btn-soft btn-sm" onclick="loadDbAuto()"><i class="fas fa-bolt"></i> <span>Load Database.xlsx</span></button>
-        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('fileExcel').click()"><i class="fas fa-upload"></i> <span>Upload Excel</span></button>
-        <button class="btn btn-ghost btn-sm" onclick="clearDatabase()" title="Kosongkan Data"><i class="fas fa-trash-can" style="color:var(--red)"></i> <span>Kosongkan Data</span></button>
+        <button class="btn btn-soft btn-sm admin-only" onclick="loadDbAuto()"><i class="fas fa-bolt"></i> <span>Load Database.xlsx</span></button>
+        <button class="btn btn-ghost btn-sm admin-only" onclick="document.getElementById('fileExcel').click()"><i class="fas fa-upload"></i> <span>Upload Excel</span></button>
+        <button class="btn btn-ghost btn-sm admin-only" onclick="clearDatabase()" title="Kosongkan Data"><i class="fas fa-trash-can" style="color:var(--red)"></i> <span>Kosongkan Data</span></button>
         <input type="file" id="fileExcel" accept=".xlsx,.xls" style="display:none" onchange="uploadExcel(this)">
         <button class="theme-toggle" onclick="toggleTheme()" title="Ganti tema"><i class="fas fa-moon" id="themeIcon"></i></button>
         <button class="theme-toggle" id="btnLogout" onclick="doLogout()" title="Keluar / Logout" aria-label="Keluar" style="display:none"><i class="fas fa-right-from-bracket"></i></button>
@@ -136,15 +138,15 @@
     <div class="panel-top">
       <div class="panel-title"><i class="fas fa-clock-rotate-left"></i> Riwayat Pesan Terkirim</div>
       <div class="toolbar">
-        <input class="inp" id="q-riwayat" placeholder="Cari nama / nomor..." oninput="renderRiwayat()">
-      <label class="tgl-wrap" onclick="toggleDelMode()" title="Mode hapus riwayat"><i class="fas fa-trash tgl-ico" aria-hidden="true"></i><span class="tgl-switch" id="tglDel"><span class="tgl-knob"></span></span><span class="tgl-lbl">Hapus</span></label>
+        <input class="inp" id="q-riwayat" placeholder="Cari nama / nomor / pengirim..." oninput="renderRiwayat()">
+      <label class="tgl-wrap admin-only" onclick="toggleDelMode()" title="Mode hapus riwayat"><i class="fas fa-trash tgl-ico" aria-hidden="true"></i><span class="tgl-switch" id="tglDel"><span class="tgl-knob"></span></span><span class="tgl-lbl">Hapus</span></label>
         <button class="btn btn-ghost btn-sm" onclick="exportExcel('riwayat')" title="Export riwayat ke Excel"><i class="fas fa-file-excel" style="color:var(--green)"></i> Export</button>
         <button class="btn btn-ghost btn-sm" onclick="loadRiwayat()"><i class="fas fa-arrows-rotate"></i> Refresh</button>
-        <button class="btn btn-danger btn-sm" id="btnDelSel" onclick="delSelectedLogs()" style="display:none"><i class="fas fa-trash"></i> Hapus Terpilih (<span id="delCnt">0</span>)</button>
+        <button class="btn btn-danger btn-sm admin-only" id="btnDelSel" onclick="delSelectedLogs()" style="display:none"><i class="fas fa-trash"></i> Hapus Terpilih (<span id="delCnt">0</span>)</button>
       </div>
     </div>
-    <div class="tbl-wrap"><table>
-      <thead><tr><th style="display:none" id="thDel-riwayat"><input type="checkbox" id="all-riwayat" onchange="toggleAllRiwayat()" style="display:none"></th><th>Waktu</th><th>Nama</th><th>Nomor</th><th>Pesan</th><th>Status</th></tr></thead>
+    <div class="tbl-wrap"><table class="tbl-fit">
+      <thead><tr><th style="display:none;width:4%" id="thDel-riwayat"><input type="checkbox" id="all-riwayat" onchange="toggleAllRiwayat()" style="display:none"></th><th style="width:14%">Waktu</th><th style="width:19%">Nama</th><th style="width:14%">Nomor</th><th style="width:30%">Pesan</th><th style="width:11%">Oleh</th><th style="width:12%">Status</th></tr></thead>
       <tbody id="tb-riwayat"></tbody>
     </table></div>
     <div class="tbl-foot"><div class="muted" style="font-size:12px" id="riwayatInfo"></div></div>
@@ -154,7 +156,7 @@
   <div class="panel" id="p-templates">
     <div class="panel-top">
       <div class="panel-title"><i class="fas fa-comment-dots"></i> Template Chat Custom</div>
-      <button class="btn btn-primary btn-sm" onclick="openTplNew()"><i class="fas fa-plus"></i> Template Baru</button>
+      <button class="btn btn-primary btn-sm admin-only" onclick="openTplNew()"><i class="fas fa-plus"></i> Template Baru</button>
     </div>
     <div class="toolbar" style="margin-bottom:14px">
       <select class="inp" id="tplFilterCat" onchange="renderTplCards()">
@@ -236,6 +238,23 @@
         <button class="btn btn-danger btn-sm" onclick="resetWA()"><i class="fas fa-rotate"></i> Reset / QR Baru</button>
       </div>
     </div>
+  </div>
+
+  <!-- MANAJEMEN AKUN OPERATOR (ADMIN ONLY) -->
+  <div class="panel" id="p-users">
+    <div class="panel-top">
+      <div class="panel-title"><i class="fas fa-users-gear"></i> Manajemen Akun Operator</div>
+      <div class="toolbar">
+        <button class="btn btn-ghost btn-sm" onclick="loadUsers()"><i class="fas fa-arrows-rotate"></i> Refresh</button>
+        <button class="btn btn-soft btn-sm" onclick="openBulkUsersModal()"><i class="fas fa-wand-magic-sparkles"></i> Buat Massal (GForm)</button>
+        <button class="btn btn-primary btn-sm" onclick="openUserModal()"><i class="fas fa-user-plus"></i> Tambah Operator</button>
+      </div>
+    </div>
+    <div class="hint" style="margin:0 0 12px">Admin Utama diatur lewat file <code>.env</code> (akses penuh). Akun <b>Operator</b> dapat diatur batas masa aktifnya (1 hari, 2 hari, 30 hari, atau Lifetime) serta dibatasi hanya melihat data pengelola tertentu.</div>
+    <div class="tbl-wrap"><table class="tbl-fit">
+      <thead><tr><th style="width:16%">Username</th><th style="width:20%">Nama</th><th style="width:20%">Akses Pengelola</th><th style="width:24%">Masa Aktif</th><th style="width:20%">Aksi</th></tr></thead>
+      <tbody id="tb-users"></tbody>
+    </table></div>
   </div>
     </main>
   </div>
@@ -331,6 +350,101 @@
   </div>
 </div>
 
+<!-- MODAL: TAMBAH / EDIT OPERATOR -->
+<div class="modal" id="mUser">
+  <div class="modal-card">
+    <div class="modal-h"><h3 id="mUserTitle">Tambah Operator</h3><button class="x" onclick="closeModal('mUser')">&times;</button></div>
+    <div class="modal-b">
+      <div class="fgroup"><label>Username Login</label><input class="inp" id="uUsername" placeholder="cth: operator1 atau andi.mks"></div>
+      <div class="fgroup"><label>Nama Tampilan</label><input class="inp" id="uName" placeholder="cth: Andi Pratama"></div>
+      <div class="fgroup"><label>Password <span class="muted" id="uPwHint" style="font-weight:400">(min. 4 karakter)</span></label>
+        <div style="display:flex;gap:8px"><input class="inp" id="uPassword" placeholder="Masukkan password"><button class="btn btn-ghost btn-sm" type="button" onclick="$('uPassword').value=genSimplePass()"><i class="fas fa-dice"></i> Acak</button></div>
+      </div>
+      <div class="fgroup"><label>Batasi Data Pengelola (Opsional)</label>
+        <select class="inp" id="uPengelola"><option value="">Semua Pengelola (Akses Penuh Data)</option></select>
+      </div>
+      <div class="fgroup"><label>Masa Aktif Akun</label>
+        <div class="dur-presets" id="uDurPresets">
+          <button type="button" class="dur-btn" data-d="1" onclick="setDurPreset('u',1)">1 Hari</button>
+          <button type="button" class="dur-btn" data-d="2" onclick="setDurPreset('u',2)">2 Hari</button>
+          <button type="button" class="dur-btn" data-d="7" onclick="setDurPreset('u',7)">7 Hari</button>
+          <button type="button" class="dur-btn active" data-d="30" onclick="setDurPreset('u',30)">30 Hari</button>
+          <button type="button" class="dur-btn" data-d="lifetime" onclick="setDurPreset('u','lifetime')">Lifetime</button>
+        </div>
+        <input type="number" class="inp" id="uDurDays" min="1" max="3650" value="30" placeholder="Jumlah hari (kosongkan = Lifetime)" oninput="syncDurCustom('u')">
+        <div class="hint" id="uDurInfo">Masa aktif: <b>30 Hari</b> sejak disimpan.</div>
+      </div>
+    </div>
+    <div class="modal-f">
+      <button class="btn btn-ghost" onclick="closeModal('mUser')">Batal</button>
+      <button class="btn btn-primary" onclick="saveUser()"><i class="fas fa-floppy-disk"></i> Simpan Akun</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: BUAT MASSAL OPERATOR (ALA GFORM) -->
+<div class="modal" id="mBulkUsers">
+  <div class="modal-card">
+    <div class="modal-h"><h3>Buat Banyak Akun Operator</h3><button class="x" onclick="closeModal('mBulkUsers')">&times;</button></div>
+    <div class="modal-b">
+      <div class="seg-switch">
+        <button type="button" class="seg-btn active" id="segPrefix" onclick="switchBulkMode('prefix')"><i class="fas fa-bolt"></i> Auto-Generate (Prefix + Jumlah)</button>
+        <button type="button" class="seg-btn" id="segList" onclick="switchBulkMode('list')"><i class="fas fa-table-list"></i> Paste Daftar (GForm / Excel)</button>
+      </div>
+      <div id="bulkPrefixBox">
+        <div style="display:grid;grid-template-columns:1fr 110px 110px;gap:10px">
+          <div class="fgroup"><label>Awalan Username (Prefix)</label><input class="inp" id="buPrefix" value="op" placeholder="cth: tim / op"></div>
+          <div class="fgroup"><label>Jumlah Akun</label><input type="number" class="inp" id="buCount" min="1" max="100" value="5"></div>
+          <div class="fgroup"><label>Mulai Nomor</label><input type="number" class="inp" id="buStart" min="1" max="9999" value="1"></div>
+        </div>
+      </div>
+      <div id="bulkListBox" style="display:none">
+        <div class="fgroup"><label>Paste Baris Daftar (1 baris = 1 akun)</label>
+          <textarea id="buLines" style="min-height:110px" placeholder="budi, Budi Santoso&#10;siti, Siti Aminah, ANDI PRATAMA&#10;rina.mks"></textarea>
+          <div class="hint">Format fleksibel dari Google Form / Excel: <code>username</code> atau <code>username, Nama Lengkap</code> atau <code>username, Nama, Pengelola</code></div>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="fgroup"><label>Password</label>
+          <select class="inp" id="buPwMode" onchange="$('buFixedPwWrap').style.display=this.value==='fixed'?'':'none'">
+            <option value="random">Acak otomatis per akun (Aman)</option>
+            <option value="fixed">Samakan semua password</option>
+          </select>
+        </div>
+        <div class="fgroup"><label>Akses Pengelola Default</label>
+          <select class="inp" id="buPengelola"><option value="">Semua Pengelola</option></select>
+        </div>
+      </div>
+      <div class="fgroup" id="buFixedPwWrap" style="display:none"><label>Password Tetap</label><input class="inp" id="buFixedPw" placeholder="Min. 4 karakter"></div>
+      <div class="fgroup"><label>Masa Aktif Semua Akun</label>
+        <div class="dur-presets" id="buDurPresets">
+          <button type="button" class="dur-btn" data-d="1" onclick="setDurPreset('bu',1)">1 Hari</button>
+          <button type="button" class="dur-btn" data-d="2" onclick="setDurPreset('bu',2)">2 Hari</button>
+          <button type="button" class="dur-btn" data-d="7" onclick="setDurPreset('bu',7)">7 Hari</button>
+          <button type="button" class="dur-btn active" data-d="30" onclick="setDurPreset('bu',30)">30 Hari</button>
+          <button type="button" class="dur-btn" data-d="lifetime" onclick="setDurPreset('bu','lifetime')">Lifetime</button>
+        </div>
+        <input type="number" class="inp" id="buDurDays" min="1" max="3650" value="30" placeholder="Jumlah hari (kosongkan = Lifetime)" oninput="syncDurCustom('bu')">
+        <div class="hint" id="buDurInfo">Masa aktif: <b>30 Hari</b> untuk semua akun yang dibuat.</div>
+      </div>
+      <div id="buResultWrap" style="display:none">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
+          <b style="font-size:13px;color:var(--green)" id="buResultTitle"></b>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-soft btn-sm" onclick="copyBulkCreds()"><i class="fas fa-copy"></i> Salin Semua</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="downloadBulkCreds()"><i class="fas fa-download"></i> CSV</button>
+          </div>
+        </div>
+        <div class="cred-box"><table><thead><tr><th>Username</th><th>Nama</th><th>Password</th><th>Masa Aktif</th></tr></thead><tbody id="buResultBody"></tbody></table></div>
+      </div>
+    </div>
+    <div class="modal-f">
+      <button class="btn btn-ghost" onclick="closeModal('mBulkUsers')">Tutup</button>
+      <button class="btn btn-primary" id="buGoBtn" onclick="runBulkUsers()"><i class="fas fa-wand-magic-sparkles"></i> Generate Akun</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"><i class="fas fa-circle-info"></i><span id="toastMsg"></span></div>
 
 <script>
@@ -396,17 +510,33 @@ function fmtTglJT(v){const n=parseInt(v);if(!n)return'-';const now=new Date();co
 function buildPanels(){
   TABS.forEach(tab=>{
     const m=TAB_META[tab],isLeads=tab==='leads';
-    const cols=isLeads?`<option value="Nama Debitur">Nama</option><option value="No HP">No HP</option><option value="Kode Unit">Unit</option><option value="prod_1">Produk</option><option value="Eligible_1">Eligible</option><option value="Max Limit Eligible_1">Max Limit</option><option value="_pengelola">Pengelola</option><option value="Tindakan">Tindakan</option>`:`<option value="nama">Nama</option><option value="CU_HPNO">No HP</option><option value="acctno">Rekening</option><option value="produk">Produk</option><option value="nama_mks">Pengelola</option>`;
-    const heads=isLeads?`<th>Nama</th><th>No HP</th><th>Unit</th><th>Produk</th><th class="ctr">Eligible</th><th class="num">Max Limit</th><th>Pengelola</th><th class="ctr tindakan">Tindakan</th>`:tab==='overdue'?`<th style="width:15%">Nama</th><th style="width:10%">No HP</th><th class="ctr" style="width:10%">Rekening</th><th style="width:6%">Produk</th><th class="num" style="width:12%">Tunggakan</th><th class="ctr" style="width:7%">Hari Tunggak</th><th class="ctr" style="width:6%">KOL</th><th class="ctr" style="width:8%">Tgl JT</th><th style="width:13%">Pengelola</th><th class="ctr" style="width:6%">Easy Coll</th>`:tab==='sulit'?`<th style="width:16%">Nama</th><th style="width:11%">No HP</th><th class="ctr" style="width:11%">Rekening</th><th style="width:7%">Produk</th><th class="num" style="width:12%">Tunggakan</th><th class="num" style="width:14%">SALDO AGF</th><th class="ctr" style="width:9%">Keterangan</th><th style="width:13%">Pengelola</th>`:`<th style="width:20%">Nama</th><th style="width:14%">No HP</th><th class="ctr" style="width:14%">Rekening</th><th style="width:9%">Produk</th><th class="ctr" style="width:11%">Angsuran</th><th class="ctr" style="width:9%">Tgl JT</th><th style="width:16%">Pengelola</th>`;
+    const extraFilter=tab==='overdue'?`<select class="inp" id="fkol-${tab}" onchange="render('${tab}',1)"><option value="">Semua KOL</option></select>`:tab==='leads'?`<select class="inp" id="ftind-${tab}" onchange="render('${tab}',1)"><option value="">Semua Tindakan</option></select>`:'';
+    const heads=isLeads
+      ?`<th style="width:17%">Nama</th><th style="width:12%">No HP</th><th class="ctr" style="width:7%">Unit</th><th class="ctr" style="width:9%">Produk</th><th class="ctr" style="width:8%">Eligible</th><th class="num" style="width:12%">Max Limit</th><th style="width:13%">Pengelola</th><th class="ctr tindakan" style="width:14%">Tindakan</th>`
+      :tab==='overdue'
+        ?`<th style="width:15%">Nama</th><th style="width:11.5%">No HP</th><th class="ctr" style="width:11.5%">Rekening</th><th class="ctr" style="width:6.5%">Produk</th><th class="num" style="width:11.5%">Tunggakan</th><th class="ctr" style="width:7.5%">Hari Tgg</th><th class="ctr" style="width:6%">KOL</th><th class="ctr" style="width:8.5%">Tgl JT</th><th style="width:10%">Pengelola</th><th class="ctr" style="width:5.5%">Easy</th>`
+        :tab==='sulit'
+          ?`<th style="width:18%">Nama</th><th style="width:12.5%">No HP</th><th class="ctr" style="width:12.5%">Rekening</th><th class="ctr" style="width:7%">Produk</th><th class="num" style="width:11.5%">Tunggakan</th><th class="num" style="width:11.5%">Saldo AGF</th><th class="ctr" style="width:9.5%">Keterangan</th><th style="width:9.5%">Pengelola</th>`
+          :`<th style="width:22%">Nama</th><th style="width:14%">No HP</th><th class="ctr" style="width:14%">Rekening</th><th class="ctr" style="width:8%">Produk</th><th class="ctr" style="width:12.5%">Angsuran</th><th class="ctr" style="width:10%">Tgl JT</th><th style="width:11.5%">Pengelola</th>`;
+    const cbW=isLeads||tab==='overdue'?'3%':'3.5%';
+    const axW=tab==='overdue'?'4%':isLeads?'5%':'4.5%';
     $('p-'+tab).innerHTML=`
       <div class="panel-top"><div class="panel-title"><i class="fas ${m.icon}"></i> ${m.title}</div>
-        <div class="toolbar"><input class="inp" id="q-${tab}" placeholder="Cari..." oninput="render('${tab}',1)"><select class="inp" id="col-${tab}" onchange="render('${tab}',1)">${cols}</select><button class="btn btn-ghost btn-sm" onclick="exportExcel('${tab}')" title="Export Excel (.xlsx)"><i class="fas fa-file-excel" style="color:var(--green)"></i> Export</button><button class="btn btn-ghost btn-sm" onclick="refreshTab('${tab}')" title="Refresh data"><i class="fas fa-arrows-rotate"></i> Refresh</button></div>
+        <div class="toolbar"><button class="btn btn-ghost btn-sm" onclick="exportExcel('${tab}')" title="Export Excel (.xlsx)"><i class="fas fa-file-excel" style="color:var(--green)"></i> Export</button><button class="btn btn-ghost btn-sm" onclick="refreshTab('${tab}')" title="Refresh data"><i class="fas fa-arrows-rotate"></i> Refresh</button></div>
+      </div>
+      <div class="filter-bar">
+        <div class="search-box"><i class="fas fa-magnifying-glass"></i><input class="inp" id="q-${tab}" placeholder="Cari nama, HP, rekening, pengelola..." oninput="render('${tab}',1)"></div>
+        <select class="inp" id="fprod-${tab}" onchange="render('${tab}',1)"><option value="">Semua Produk</option></select>
+        <select class="inp" id="fagent-${tab}" onchange="render('${tab}',1)"><option value="">Semua Pengelola</option></select>
+        ${extraFilter}
+        <button class="btn btn-ghost btn-sm" id="freset-${tab}" onclick="resetFilters('${tab}')" style="display:none"><i class="fas fa-xmark"></i> Reset</button>
+        <span class="filter-badge" id="fcnt-${tab}"></span>
       </div>
       <div class="tmpl-bar"><select class="inp" id="tpl-${tab}"></select>
         <button class="btn btn-ghost btn-sm" onclick="openCompose('${tab}','selected')"><i class="fas fa-pen-to-square"></i> Edit Pesan</button>
         <button class="btn btn-ghost btn-sm" onclick="previewTab('${tab}')"><i class="fas fa-eye"></i> Preview</button>
       </div>
-      <div class="tbl-wrap"><table class="${isLeads?'tbl-leads':'tbl-fit'}"><thead><tr><th style="width:${isLeads?'36px':'3%'}"><input type="checkbox" id="all-${tab}" onchange="toggleAll('${tab}')"></th>${heads}<th class="aksi" style="width:${isLeads?'36px':'4%'}">Aksi</th></tr></thead><tbody id="tb-${tab}"></tbody></table></div>
+      <div class="tbl-wrap"><table class="tbl-fit tbl-${tab}"><thead><tr><th style="width:${cbW}"><input type="checkbox" id="all-${tab}" onchange="toggleAll('${tab}')"></th>${heads}<th class="aksi" style="width:${axW}">Aksi</th></tr></thead><tbody id="tb-${tab}"></tbody></table></div>
       <div class="tbl-foot"><div class="pgn" id="pg-${tab}"></div><div class="sel-count" id="cnt-${tab}">0 dipilih</div></div>
       <div class="sendbar">
         <button class="btn btn-primary" onclick="openCompose('${tab}','all')"><i class="fas fa-paper-plane"></i> Kirim Semua</button>
@@ -414,6 +544,57 @@ function buildPanels(){
         <span class="muted" style="font-size:12px">Pesan bisa diedit dulu sebelum dikirim</span>
       </div>`;
   });
+}
+
+function populateFilters(tab){
+  const rows=rowsOf(tab),isLeads=tab==='leads';
+  const fillSel=(id,label,vals)=>{
+    const el=$(id);if(!el)return;
+    const prev=el.value;
+    const uniq=[...new Set(vals.map(v=>String(v||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+    el.innerHTML=`<option value="">${label}</option>`+uniq.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');
+    if(uniq.includes(prev))el.value=prev;
+  };
+  fillSel('fprod-'+tab,'Semua Produk',rows.map(r=>isLeads?(r['prod_1']||r['Leads Group']):r.produk));
+  fillSel('fagent-'+tab,'Semua Pengelola',rows.map(r=>isLeads?r._pengelola:r.nama_mks));
+  if(tab==='overdue')fillSel('fkol-overdue','Semua KOL',rows.map(r=>r.kol_Is));
+  if(tab==='leads')fillSel('ftind-leads','Semua Tindakan',rows.map(r=>r['Tindakan']));
+}
+
+function filteredRowsOf(tab){
+  const base=rowsOf(tab),isLeads=tab==='leads';
+  const q=($('q-'+tab)?.value||'').trim().toLowerCase();
+  const fp=$('fprod-'+tab)?.value||'';
+  const fa=$('fagent-'+tab)?.value||'';
+  const fk=tab==='overdue'?($('fkol-overdue')?.value||''):'';
+  const ft=tab==='leads'?($('ftind-leads')?.value||''):'';
+  const hasFilter=Boolean(q||fp||fa||fk||ft);
+  const rst=$('freset-'+tab);if(rst)rst.style.display=hasFilter?'':'none';
+  const rows=base.filter(r=>{
+    if(fp){const p=String(isLeads?(r['prod_1']||r['Leads Group']||''):(r.produk||'')).trim();if(p!==fp)return false;}
+    if(fa){const a=String(isLeads?(r._pengelola||''):(r.nama_mks||'')).trim();if(a!==fa)return false;}
+    if(fk&&String(r.kol_Is||'').trim()!==fk)return false;
+    if(ft&&String(r['Tindakan']||'').trim()!==ft)return false;
+    if(q){
+      const hay=isLeads
+        ?[r['Nama Debitur'],r['No HP'],r['Kode Unit'],r['Nama Unit'],r['prod_1'],r['Leads Group'],r['Eligible_1'],r._pengelola,r['Tindakan']]
+        :[r.nama,r.CU_HPNO,r.nomor,r.acctno,r.produk,r.nama_mks,r.kol_Is];
+      if(!hay.some(v=>String(v??'').toLowerCase().includes(q)))return false;
+    }
+    return true;
+  });
+  const fc=$('fcnt-'+tab);
+  if(fc)fc.textContent=hasFilter?`${rows.length} dari ${base.length} data`:`${base.length} data`;
+  return rows;
+}
+
+function resetFilters(tab){
+  if($('q-'+tab))$('q-'+tab).value='';
+  if($('fprod-'+tab))$('fprod-'+tab).value='';
+  if($('fagent-'+tab))$('fagent-'+tab).value='';
+  if($('fkol-'+tab))$('fkol-'+tab).value='';
+  if($('ftind-'+tab))$('ftind-'+tab).value='';
+  render(tab,1);
 }
 
 function rowsOf(tab){
@@ -433,9 +614,9 @@ function hasPhone(rec,isLeads){const p=isLeads?rec['No HP']:(rec.CU_HPNO||rec.no
 function render(tab,page=1){
   // Pindah halaman = pilihan halaman lama dilepas; buka/pindah tab tetap menyimpan pilihan
   if(pages[tab]!==undefined&&pages[tab]!==page)selected[tab].clear();
-  pages[tab]=page;let rows=rowsOf(tab);
-  const q=($('q-'+tab)?.value||'').toLowerCase(),col=$('col-'+tab)?.value||'nama';
-  if(q)rows=rows.filter(r=>String(r[col]??'').toLowerCase().includes(q));
+  pages[tab]=page;
+  populateFilters(tab);
+  const rows=filteredRowsOf(tab);
   updateStatCards();
   const total=rows.length,tp=Math.max(1,Math.ceil(total/PER));
   if(page>tp)page=1;pages[tab]=page;
@@ -443,17 +624,18 @@ function render(tab,page=1){
   const tb=$('tb-'+tab),isLeads=tab==='leads';
   const sentToday=sentTodaySet();
   const nCols=tb.closest('table').querySelectorAll('thead th').length;
-  if(!slice.length){tb.innerHTML=`<tr><td colspan="${nCols}"><div class="empty"><i class="fas fa-inbox"></i>Tidak ada data${q?' untuk pencarian ini':''}</div></td></tr>`;}
-  else if(isLeads){tb.innerHTML=slice.map(l=>{const doneToday=sentToday.has(normPhone(l['No HP']));return `<tr>
+  if(!slice.length){tb.innerHTML=`<tr><td colspan="${nCols}"><div class="empty"><i class="fas fa-inbox"></i>Tidak ada data yang cocok dengan filter</div></td></tr>`;}
+  else if(isLeads){tb.innerHTML=slice.map(l=>{const doneToday=sentToday.has(normPhone(l['No HP']));const nm=dash(l['Nama Debitur']);const peng=dash(l._pengelola);const tind=dash(l['Tindakan']);return `<tr>
     <td class="ctr"><input type="checkbox" class="cb-leads" value="${esc(l._id)}" ${selected.leads.has(String(l._id))?'checked':''} onchange="pick('leads','${esc(l._id)}',this)"></td>
-    <td><b>${esc(dash(l['Nama Debitur']))}</b>${doneToday?'<span class="sent-today-dot" title="Sudah dikirimi WA hari ini"><i class="fas fa-check"></i></span>':''}</td><td class="num">${esc(dash(l['No HP']))}</td><td>${esc(dash(l['Kode Unit']))}</td>
+    <td title="${esc(nm)}"><b>${esc(nm)}</b>${doneToday?'<span class="sent-today-dot" title="Sudah dikirimi WA hari ini"><i class="fas fa-check"></i></span>':''}</td><td class="num">${esc(dash(l['No HP']))}</td><td class="ctr" title="${esc(dash(l['Nama Unit']||l['Kode Unit']))}">${esc(dash(l['Kode Unit']))}</td>
     <td class="ctr"><span class="badge b-purple">${esc(dash(l['prod_1']||l['Leads Group']))}</span></td><td class="ctr">${esc(dash(l['Eligible_1']))}</td>
     <td class="num">${String(l['Max Limit Eligible_1']??'').trim()===''?'-':rupiah(l['Max Limit Eligible_1'])}</td>
-    <td class="ctr">${esc(dash(l._pengelola))}</td>
-    <td class="ctr tindakan"><span class="badge ${String(l['Tindakan']||'').match(/Kunjungan|Belum/i)?'b-amber':'b-green'}" style="white-space:normal;line-height:1.35;padding:3px 8px">${esc(dash(l['Tindakan']))}</span></td>
+    <td class="ctr muted" title="${esc(peng)}">${esc(peng)}</td>
+    <td class="ctr tindakan" title="${esc(tind)}"><span class="badge ${String(l['Tindakan']||'').match(/Kunjungan|Belum/i)?'b-amber':'b-green'}" style="white-space:normal;line-height:1.3;padding:3px 8px">${esc(tind)}</span></td>
     <td class="aksi">${String(l['No HP']||'').trim().length>=9?`<button class="btn btn-ghost btn-sm" onclick="openComposeOne('leads','${esc(l._id)}')" title="Kirim WA"><i class="fas fa-paper-plane"></i></button>`:`<span class="muted" title="Nomor HP kosong di Excel">–</span>`}</td></tr>`;}).join('');}
   else{tb.innerHTML=slice.map(d=>{
     const id=d._id??d.acctno,jt=parseInt(d.tgl_jt_angs),hp=String(d.CU_HPNO||d.nomor||'').trim();
+    const nm=dash(d.nama),rek=dash(d.acctno),peng=dash(d.nama_mks);
     const doneToday=sentToday.has(normPhone(hp));
     let jbadge=tab==='hariini'?`<span class="badge b-red">HARI INI</span>`:tab==='jatuhtemro'?`<span class="badge b-amber">${fmtTglJT(jt)}</span>`:`<span class="badge b-cyan">${fmtTglJT(jt)}</span>`;
     let extra=tab==='overdue'?`<td class="num"><b style="color:var(--red)">${rupiah(d.total_tgg)}</b></td><td class="ctr"><span class="badge b-amber">${dash(d.hr_tgg)} hari</span></td><td class="ctr"><span class="badge b-pink">KOL ${esc(dash(d.kol_Is))}</span></td><td class="ctr"><span class="badge b-cyan">${fmtTglJT(jt)}</span></td>`:tab==='sulit'?`<td class="num"><b style="color:var(--red)">${rupiah(d.total_tgg)}</b></td><td class="num">${rupiah(d.Saldo_AGF1)}</td><td class="ctr"><span class="badge ${String(d.Kecukupan_Saldo||'').includes('Kurang')?'b-red':'b-green'}">${esc(dash(d.Kecukupan_Saldo))}</span></td>`:`<td class="ctr"><b>${rupiah(d.angsuran)}</b></td>`;
@@ -462,9 +644,9 @@ function render(tab,page=1){
     const waBtn=hp.length>=9?`<button class="btn btn-ghost btn-sm" onclick="openComposeOne('${tab}','${esc(id)}')" title="Kirim WA"><i class="fas fa-paper-plane"></i></button>`:`<span class="muted" title="Nomor HP kosong di Excel">–</span>`;
     return `<tr>
       <td class="ctr"><input type="checkbox" class="cb-${tab}" value="${esc(id)}" ${selected[tab].has(String(id))?'checked':''} onchange="pick('${tab}','${esc(id)}',this)"></td>
-      <td><b>${esc(dash(d.nama))}</b>${doneToday?'<span class="sent-today-dot" title="Sudah dikirimi WA hari ini"><i class="fas fa-check"></i></span>':''}</td><td class="num">${esc(hp||'-')}</td><td class="ctr">${esc(dash(d.acctno))}</td>
+      <td title="${esc(nm)}"><b>${esc(nm)}</b>${doneToday?'<span class="sent-today-dot" title="Sudah dikirimi WA hari ini"><i class="fas fa-check"></i></span>':''}</td><td class="num">${esc(hp||'-')}</td><td class="ctr" title="${esc(rek)}">${esc(rek)}</td>
       <td class="ctr"><span class="badge b-purple">${esc(dash(d.produk))}</span></td>${extra}${beforeJT}
-      <td class="ctr muted">${esc(dash(d.nama_mks))}</td>${easyTd}
+      <td class="ctr muted" title="${esc(peng)}">${esc(peng)}</td>${easyTd}
       <td class="aksi">${waBtn}</td></tr>`;}).join('');}
   const pg=$('pg-'+tab);
   if(tp<=1)pg.innerHTML='';else{let h=`<button class="pg" onclick="render('${tab}',1)"><i class="fas fa-angles-left"></i></button>`;for(let i=Math.max(1,page-2);i<=Math.min(tp,page+2);i++)h+=`<button class="pg ${i===page?'cur':''}" onclick="render('${tab}',${i})">${i}</button>`;h+=`<button class="pg" onclick="render('${tab}',${tp})"><i class="fas fa-angles-right"></i></button>`;pg.innerHTML=h;}
@@ -498,6 +680,7 @@ function switchTab(tab){
   }
   if(tab==='templates')renderTplCards();
   if(tab==='analytics')renderAnalytics();
+  if(tab==='users')loadUsers();
   if(tab==='riwayat')refreshRiwayat();
   if(tab==='wa')refreshWA();
   if(tab==='broadcast')fillBcTpl();
@@ -516,7 +699,7 @@ function applyBcTpl(){const k=$('tpl-broadcast').value;if(k&&templates[k])$('bcM
 
 function gatherItems(tab,mode){
   const isLeads=tab==='leads';let recs=[];
-  if(mode==='all'){recs=rowsOf(tab);const q=($('q-'+tab)?.value||'').toLowerCase(),col=$('col-'+tab)?.value||'nama';if(q)recs=recs.filter(r=>String(r[col]??'').toLowerCase().includes(q));}
+  if(mode==='all'){recs=filteredRowsOf(tab);}
   else{const ids=[...selected[tab]];const all=rowsOf(tab);recs=ids.map(id=>all.find(r=>String(r._id??r.acctno)===String(id))).filter(Boolean);}
   const items=recs.map(rec=>{const phone=isLeads?rec['No HP']:(rec.CU_HPNO||rec.nomor);return{phone:String(phone||'').trim(),rec,isLeads,name:rec.nama||rec['Nama Debitur']||'',msg:fillTpl(getActiveTemplateText(tab),rec,isLeads)};});
   const valid=items.filter(it=>String(it.phone||'').length>=9);
@@ -652,10 +835,10 @@ async function delSelectedLogs(){
 function renderRiwayat(){
   const q=($('q-riwayat')?.value||'').toLowerCase();
   const delMode=$('tglDel')?.parentElement?.classList?.contains('on')||false;
-  const rows=messagesCache.filter(m=>!q||String(m.name||'').toLowerCase().includes(q)||String(m.phone||'').includes(q));
+  const rows=messagesCache.filter(m=>!q||String(m.name||'').toLowerCase().includes(q)||String(m.phone||'').includes(q)||String(m.sentBy||'').toLowerCase().includes(q));
   const tb=$('tb-riwayat');
-  if(!rows.length)tb.innerHTML=`<tr><td colspan="6"><div class="empty"><i class="fas fa-clock-rotate-left"></i>Belum ada riwayat</div></td></tr>`;
-  else tb.innerHTML=rows.slice().reverse().map(m=>{const st=m.status;const cls=st==='sent'?'b-green':st==='not_registered'?'b-amber':'b-red';const stTxt=st==='sent'?'Terkirim':st==='not_registered'?'Tidak Aktif':st==='failed'?'Gagal':st==='disconnected'?'WA Putus':st;const delTd=delMode?`<td class="ctr"><input type="checkbox" class="cb-riwayat" value="${esc(m.id)}" onchange="pickRiwayat(this)"></td>`:'';return `<tr>${delTd}<td class="muted num" style="white-space:nowrap">${m.sentAt?new Date(m.sentAt).toLocaleString('id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'-'}</td><td><b>${esc(m.name||'-')}</b></td><td class="num">${esc(m.phone||'-')}</td><td style="max-width:340px"><div style="white-space:pre-wrap;font-size:12px;color:var(--muted);max-height:60px;overflow:hidden">${esc(m.message||'')}</div></td><td class="ctr"><span class="badge ${cls}">${stTxt}</span></td></tr>`;}).join('');
+  if(!rows.length)tb.innerHTML=`<tr><td colspan="7"><div class="empty"><i class="fas fa-clock-rotate-left"></i>Belum ada riwayat</div></td></tr>`;
+  else tb.innerHTML=rows.slice().reverse().map(m=>{const st=m.status;const cls=st==='sent'?'b-green':st==='not_registered'?'b-amber':'b-red';const stTxt=st==='sent'?'Terkirim':st==='not_registered'?'Tidak Aktif':st==='failed'?'Gagal':st==='disconnected'?'WA Putus':st;const delTd=delMode?`<td class="ctr"><input type="checkbox" class="cb-riwayat" value="${esc(m.id)}" onchange="pickRiwayat(this)"></td>`:'';return `<tr>${delTd}<td class="muted num" style="white-space:nowrap">${m.sentAt?new Date(m.sentAt).toLocaleString('id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'-'}</td><td title="${esc(m.name||'-')}"><b>${esc(m.name||'-')}</b></td><td class="num">${esc(m.phone||'-')}</td><td><div style="white-space:pre-wrap;font-size:12px;color:var(--muted);max-height:54px;overflow:hidden">${esc(m.message||'')}</div></td><td class="ctr"><span class="badge b-gray">${esc(m.sentBy||'admin')}</span></td><td class="ctr"><span class="badge ${cls}">${stTxt}</span></td></tr>`;}).join('');
   $('riwayatInfo').textContent=`${rows.length} pesan`;
 }
 
@@ -664,7 +847,7 @@ function renderTplCards(){
   const keys=Object.keys(templates).filter(k=>!cat||templates[k].category===cat);
   if(!keys.length){grid.innerHTML=`<div class="empty" style="grid-column:1/-1"><i class="fas fa-comment-slash"></i>Belum ada template</div>`;return;}
   const catNames={hariini:'Hari Ini',jatuhtemro:'JT H+3',overdue:'Overdue',sulit:'Sulit Koleksi',leads:'Leads',broadcast:'Broadcast'};
-  grid.innerHTML=keys.map(k=>{const t=templates[k];const isDef=Object.values(defaultTemplates).includes(k);return `<div class="tcard">${isDef?'<div class="def-tag">DEFAULT</div>':''}<h4>${esc(t.name)}</h4><span class="badge b-purple">${catNames[t.category]||t.category}</span><div class="tc-text">${esc(t.text)}</div><div class="tc-actions"><button class="btn btn-ghost btn-sm" onclick='editTpl("${k}")'><i class="fas fa-pen"></i> Edit</button><button class="btn btn-soft btn-sm" onclick='setDefTpl("${k}")'><i class="fas fa-star"></i> Default</button><button class="btn btn-danger btn-sm" onclick='delTpl("${k}")'><i class="fas fa-trash"></i></button></div></div>`;}).join('');
+  grid.innerHTML=keys.map(k=>{const t=templates[k];const isDef=Object.values(defaultTemplates).includes(k);return `<div class="tcard">${isDef?'<div class="def-tag">DEFAULT</div>':''}<h4>${esc(t.name)}</h4><span class="badge b-purple">${catNames[t.category]||t.category}</span><div class="tc-text">${esc(t.text)}</div><div class="tc-actions admin-only"><button class="btn btn-ghost btn-sm" onclick='editTpl("${k}")'><i class="fas fa-pen"></i> Edit</button><button class="btn btn-soft btn-sm" onclick='setDefTpl("${k}")'><i class="fas fa-star"></i> Default</button><button class="btn btn-danger btn-sm" onclick='delTpl("${k}")'><i class="fas fa-trash"></i></button></div></div>`;}).join('');
 }
 function openTplNew(){$('mTplTitle').textContent='Template Baru';$('tplName').value='';$('tplText').value='';$('tplCat').value=TABS.includes(activeTab)?activeTab:'broadcast';$('mTpl').dataset.editId='';openModal('mTpl');}
 function editTpl(id){const t=templates[id];if(!t)return;$('mTplTitle').textContent='Edit Template';$('tplName').value=t.name;$('tplText').value=t.text;$('tplCat').value=t.category;$('mTpl').dataset.editId=id;openModal('mTpl');}
@@ -944,10 +1127,215 @@ async function doLogout(){
   try{await fetch('/api/auth/logout',{method:'POST'});}catch(e){}
   window.location.replace('/login.html');
 }
-fetch('/api/auth/status').then(r=>r.json()).then(j=>{if(j.enabled&&$('btnLogout'))$('btnLogout').style.display='';if(j.enabled&&!j.authenticated)window.location.replace('/login.html');}).catch(()=>{});
-setInterval(()=>{fetch('/api/auth/status').then(r=>r.json()).then(j=>{if(j.enabled&&!j.authenticated)window.location.replace('/login.html');}).catch(()=>{});},60000);
+let AUTH_USER=null,usersCache=[],bulkCredsCache=[],bulkMode='prefix';
+function applyRoleUI(u){
+  AUTH_USER=u||null;
+  if(!u)return;
+  const isOp=u.role==='operator';
+  document.body.classList.toggle('role-operator',isOp);
+  const pill=$('userRolePill');
+  if(pill){
+    pill.style.display='';
+    pill.className='role-pill'+(isOp?' op':'');
+    if(isOp){
+      let expInfo='Lifetime';
+      if(u.expiresAt){const rem=Math.max(0,Math.ceil((new Date(u.expiresAt)-Date.now())/86400000));expInfo=`Sisa ${rem} hari`;}
+      pill.innerHTML=`<i class="fas fa-user"></i> Operator: ${esc(u.name||u.user)} · ${expInfo}`;
+    }else{
+      pill.innerHTML=`<i class="fas fa-shield-halved"></i> Admin Utama`;
+    }
+  }
+  if(isOp&&['users','wa','settings'].includes(activeTab))switchTab('hariini');
+}
+function checkAuthStatus(){
+  fetch('/api/auth/status').then(r=>r.json()).then(j=>{
+    if(j.enabled&&$('btnLogout'))$('btnLogout').style.display='';
+    if(j.enabled&&!j.authenticated){window.location.replace('/login.html');return;}
+    applyRoleUI(j);
+  }).catch(()=>{});
+}
+checkAuthStatus();
+setInterval(checkAuthStatus,60000);
 
-async function loadDB(){try{const r=await fetch('/api/database');const j=await r.json();DB={debitur:j.debitur||[],leads:j.leads||[]};const mksByPhone={};DB.debitur.forEach(d=>{const k=String(d.CU_HPNO||'').trim();if(k)mksByPhone[k]=String(d.nama_mks||'').trim();});DB.debitur.forEach((d,i)=>{if(d._id===undefined)d._id=d.acctno??i;});const mksByName={};DB.debitur.forEach(d=>{const k=String(d.nama||'').trim().toUpperCase();if(k&&!mksByName[k])mksByName[k]=String(d.nama_mks||'').trim();});DB.leads.forEach((l,i)=>{if(l._id===undefined)l._id=i;const byHp=mksByPhone[String(l['No HP']||'').trim()];const byName=mksByName[String(l['Nama Debitur']||'').trim().toUpperCase()];l._pengelola=l['PENGELOLA']||byHp||byName||l.nama_mks||'';});updateStatCards();if(TABS.includes(activeTab))render(activeTab,pages[activeTab]||1);}catch(e){toast('Gagal load database',false);}}
+function genSimplePass(){const c='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';let s='';for(let i=0;i<8;i++)s+=c[Math.floor(Math.random()*c.length)];return s;}
+function fillPengelolaDropdowns(){
+  const agents=[...new Set((DB.debitur||[]).map(d=>String(d.nama_mks||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const opts=`<option value="">Semua Pengelola (Akses Penuh Data)</option>`+agents.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
+  if($('uPengelola'))$('uPengelola').innerHTML=opts;
+  if($('buPengelola'))$('buPengelola').innerHTML=`<option value="">Semua Pengelola</option>`+agents.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
+}
+function setDurPreset(prefix,val){
+  const box=$(prefix+'DurPresets');
+  if(box)box.querySelectorAll('.dur-btn').forEach(b=>b.classList.toggle('active',String(b.dataset.d)===String(val)));
+  const inp=$(prefix+'DurDays');
+  const info=$(prefix+'DurInfo');
+  if(val==='lifetime'){
+    if(inp)inp.value='';
+    if(info)info.innerHTML='Masa aktif: <b>Lifetime (Selamanya)</b> selama tidak dinonaktifkan.';
+  }else{
+    if(inp)inp.value=val;
+    if(info)info.innerHTML=`Masa aktif: <b>${val} Hari</b> sejak disimpan.`;
+  }
+}
+function syncDurCustom(prefix){
+  const v=$(prefix+'DurDays').value.trim();
+  const box=$(prefix+'DurPresets');
+  if(box)box.querySelectorAll('.dur-btn').forEach(b=>b.classList.toggle('active',v?String(b.dataset.d)===v:b.dataset.d==='lifetime'));
+  const info=$(prefix+'DurInfo');
+  if(info)info.innerHTML=v?`Masa aktif: <b>${v} Hari</b> sejak disimpan.`:'Masa aktif: <b>Lifetime (Selamanya)</b>.';
+}
+function fmtUserExpiry(u){
+  if(!u.active)return'<span class="badge b-gray">Nonaktif</span>';
+  if(!u.expiresAt)return'<span class="badge b-green">Lifetime</span>';
+  const diffMs=new Date(u.expiresAt)-Date.now();
+  const tgl=new Date(u.expiresAt).toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'});
+  if(diffMs<=0)return`<span class="badge b-red">Expired (${tgl})</span>`;
+  const daysLeft=Math.ceil(diffMs/86400000);
+  const cls=daysLeft<=2?'b-amber':'b-cyan';
+  return`<span class="badge ${cls}">Sisa ${daysLeft} hr (${tgl})</span>`;
+}
+async function loadUsers(){
+  try{
+    const r=await fetch('/api/users');
+    if(!r.ok)return;
+    usersCache=await r.json();
+    renderUsers();
+  }catch(e){toast('Gagal memuat akun operator',false);}
+}
+function renderUsers(){
+  const tb=$('tb-users');if(!tb)return;
+  if(!usersCache.length){tb.innerHTML=`<tr><td colspan="5"><div class="empty"><i class="fas fa-users-slash"></i>Belum ada akun operator. Klik <b>Tambah Operator</b> atau <b>Buat Massal</b>.</div></td></tr>`;return;}
+  tb.innerHTML=usersCache.map(u=>`<tr>
+    <td><b>${esc(u.username)}</b></td>
+    <td>${esc(u.name)}</td>
+    <td class="ctr">${u.pengelola?`<span class="badge b-purple">${esc(u.pengelola)}</span>`:'<span class="muted">Semua Pengelola</span>'}</td>
+    <td class="ctr">${fmtUserExpiry(u)}</td>
+    <td class="ctr" style="white-space:nowrap">
+      <button class="btn btn-ghost btn-sm" onclick="editUser('${esc(u.id)}')" title="Edit / Perpanjang"><i class="fas fa-pen"></i></button>
+      <button class="btn btn-ghost btn-sm" onclick="toggleUserActive('${esc(u.id)}',${!u.active})" title="${u.active?'Nonaktifkan':'Aktifkan'}"><i class="fas ${u.active?'fa-ban':'fa-check'}" style="color:${u.active?'var(--amber)':'var(--green)'}"></i></button>
+      <button class="btn btn-danger btn-sm" onclick="delUser('${esc(u.id)}','${esc(u.username)}')" title="Hapus"><i class="fas fa-trash"></i></button>
+    </td></tr>`).join('');
+}
+function openUserModal(){
+  fillPengelolaDropdowns();
+  $('mUser').dataset.editId='';
+  $('mUserTitle').textContent='Tambah Operator';
+  $('uUsername').value='';$('uUsername').disabled=false;
+  $('uName').value='';$('uPassword').value=genSimplePass();
+  $('uPwHint').textContent='(min. 4 karakter)';
+  $('uPengelola').value='';
+  setDurPreset('u',30);
+  openModal('mUser');
+}
+function editUser(id){
+  const u=usersCache.find(x=>x.id===id);if(!u)return;
+  fillPengelolaDropdowns();
+  $('mUser').dataset.editId=id;
+  $('mUserTitle').textContent='Edit / Perpanjang Operator';
+  $('uUsername').value=u.username;$('uUsername').disabled=true;
+  $('uName').value=u.name;$('uPassword').value='';
+  $('uPwHint').textContent='(kosongkan jika tidak ingin mengganti password)';
+  $('uPengelola').value=u.pengelola||'';
+  if(!u.expiresAt)setDurPreset('u','lifetime');
+  else{const d=Math.max(1,Math.ceil((new Date(u.expiresAt)-Date.now())/86400000));setDurPreset('u',d);}
+  openModal('mUser');
+}
+async function saveUser(){
+  const id=$('mUser').dataset.editId;
+  const username=$('uUsername').value.trim();
+  const name=$('uName').value.trim();
+  const password=$('uPassword').value;
+  const pengelola=$('uPengelola').value;
+  const rawDur=$('uDurDays').value.trim();
+  const durationDays=rawDur?parseInt(rawDur,10):'lifetime';
+  try{
+    if(!id){
+      if(!username||!password){toast('Username & password wajib diisi',false);return;}
+      const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,name,password,pengelola,durationDays})});
+      const j=await r.json();if(!r.ok)throw new Error(j.error||'Gagal');
+      toast('Akun operator dibuat');
+    }else{
+      const payload={name,pengelola,durationDays};
+      if(password)payload.password=password;
+      const r=await fetch('/api/users/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const j=await r.json();if(!r.ok)throw new Error(j.error||'Gagal');
+      toast('Akun operator diperbarui');
+    }
+    closeModal('mUser');loadUsers();
+  }catch(e){toast(e.message,false);}
+}
+async function toggleUserActive(id,active){
+  try{
+    const r=await fetch('/api/users/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({active})});
+    const j=await r.json();if(!r.ok)throw new Error(j.error||'Gagal');
+    loadUsers();toast(active?'Akun diaktifkan':'Akun dinonaktifkan');
+  }catch(e){toast(e.message,false);}
+}
+async function delUser(id,uname){
+  if(!confirm(`Hapus akun operator "${uname}"?`))return;
+  try{
+    const r=await fetch('/api/users/'+id,{method:'DELETE'});
+    const j=await r.json();if(!r.ok)throw new Error(j.error||'Gagal');
+    loadUsers();toast('Akun dihapus');
+  }catch(e){toast(e.message,false);}
+}
+function openBulkUsersModal(){
+  fillPengelolaDropdowns();
+  bulkCredsCache=[];
+  $('buResultWrap').style.display='none';
+  $('buResultBody').innerHTML='';
+  switchBulkMode('prefix');
+  setDurPreset('bu',30);
+  openModal('mBulkUsers');
+}
+function switchBulkMode(m){
+  bulkMode=m;
+  $('segPrefix').classList.toggle('active',m==='prefix');
+  $('segList').classList.toggle('active',m==='list');
+  $('bulkPrefixBox').style.display=m==='prefix'?'':'none';
+  $('bulkListBox').style.display=m==='list'?'':'none';
+}
+async function runBulkUsers(){
+  const rawDur=$('buDurDays').value.trim();
+  const durationDays=rawDur?parseInt(rawDur,10):'lifetime';
+  const payload={
+    mode:bulkMode,
+    prefix:$('buPrefix').value.trim(),
+    count:parseInt($('buCount').value,10)||5,
+    startNumber:parseInt($('buStart').value,10)||1,
+    lines:$('buLines').value,
+    passwordMode:$('buPwMode').value,
+    fixedPassword:$('buFixedPw').value,
+    pengelola:$('buPengelola').value,
+    durationDays
+  };
+  try{
+    const r=await fetch('/api/users/bulk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const j=await r.json();if(!r.ok)throw new Error(j.error||'Gagal generate');
+    bulkCredsCache=j.created||[];
+    $('buResultWrap').style.display='block';
+    $('buResultTitle').textContent=`${bulkCredsCache.length} akun dibuat`+(j.skipped?.length?` · ${j.skipped.length} dilewati`:'');
+    $('buResultBody').innerHTML=bulkCredsCache.length
+      ?bulkCredsCache.map(c=>`<tr><td><b>${esc(c.username)}</b></td><td>${esc(c.name)}</td><td style="font-family:var(--font-mono)">${esc(c.password)}</td><td>${esc(c.durationLabel)}</td></tr>`).join('')
+      :'<tr><td colspan="4" class="muted">Tidak ada akun baru dibuat (semua sudah terdaftar)</td></tr>';
+    loadUsers();
+    toast(`${bulkCredsCache.length} akun operator siap dibagikan`);
+  }catch(e){toast(e.message,false);}
+}
+function copyBulkCreds(){
+  if(!bulkCredsCache.length)return;
+  const txt=bulkCredsCache.map(c=>`Username: ${c.username} | Password: ${c.password} | Nama: ${c.name} | Aktif: ${c.durationLabel}`).join('\n');
+  navigator.clipboard.writeText(txt).then(()=>toast('Daftar akun disalin ke clipboard')).catch(()=>toast('Gagal menyalin',false));
+}
+function downloadBulkCreds(){
+  if(!bulkCredsCache.length)return;
+  const csv='Username,Nama,Password,Pengelola,Masa Aktif\n'+bulkCredsCache.map(c=>`"${c.username}","${c.name}","${c.password}","${c.pengelola}","${c.durationLabel}"`).join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.download='akun_operator_remindo.csv';a.click();
+}
+
+async function loadDB(){try{const r=await fetch('/api/database');const j=await r.json();DB={debitur:j.debitur||[],leads:j.leads||[]};const mksByPhone={};DB.debitur.forEach(d=>{const k=String(d.CU_HPNO||'').trim();if(k)mksByPhone[k]=String(d.nama_mks||'').trim();});DB.debitur.forEach((d,i)=>{if(d._id===undefined)d._id=d.acctno??i;});const mksByName={};DB.debitur.forEach(d=>{const k=String(d.nama||'').trim().toUpperCase();if(k&&!mksByName[k])mksByName[k]=String(d.nama_mks||'').trim();});DB.leads.forEach((l,i)=>{if(l._id===undefined)l._id=i;const byHp=mksByPhone[String(l['No HP']||'').trim()];const byName=mksByName[String(l['Nama Debitur']||'').trim().toUpperCase()];l._pengelola=l['PENGELOLA']||byHp||byName||l.nama_mks||'';});updateStatCards();fillPengelolaDropdowns();if(TABS.includes(activeTab))render(activeTab,pages[activeTab]||1);}catch(e){toast('Gagal load database',false);}}
 async function loadDbAuto(){toast('Memuat Database.xlsx...');try{const r=await fetch('/api/upload-database-auto',{method:'POST'});const j=await r.json();if(j.error)throw new Error(j.error);toast(j.message||'Database dimuat');await loadDB();}catch(e){toast('Gagal: '+e.message,false);}}
 async function uploadExcel(input){const f=input.files[0];if(!f)return;toast('Mengupload '+f.name+'...');const fd=new FormData();fd.append('file',f);try{const r=await fetch('/api/upload-excel-manual',{method:'POST',body:fd});const j=await r.json();if(j.error)throw new Error(j.error);toast(j.message||'Upload sukses');await loadDB();}catch(e){toast('Gagal upload: '+e.message,false);}input.value='';}
 async function loadTemplates(){try{const r=await fetch('/api/templates');const j=await r.json();templates=j.templates||{};defaultTemplates=j.defaultTemplates||{};fillTplDropdowns();if(activeTab==='templates')renderTplCards();}catch(e){}}

@@ -9,6 +9,7 @@ Database/*
 !Database/Database.example.xlsx
 data.json
 send-logs.json
+users.json
 storage/
 contoh_nasabah.xlsx
 sample_nasabah.xlsx

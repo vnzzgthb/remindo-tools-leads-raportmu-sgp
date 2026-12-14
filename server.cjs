@@ -18,6 +18,7 @@ const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : __d
 if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
 const DATA_FILE = join(DATA_DIR, 'data.json');
 const LOGS_FILE = join(DATA_DIR, 'send-logs.json');
+const USERS_FILE = join(DATA_DIR, 'users.json');
 
 // Load templates from file
 let customTemplates = {};
@@ -211,9 +212,70 @@ function safeEq(a, b) {
   return crypto.timingSafeEqual(ba, bb);
 }
 
-function makeSessionToken(user) {
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(pw), salt, 32).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(pw, stored) {
+  if (!stored || !stored.includes(':')) return false;
+  const [salt, hash] = stored.split(':');
+  if (!salt || !hash) return false;
+  const derived = crypto.scryptSync(String(pw), salt, 32).toString('hex');
+  return safeEq(derived, hash);
+}
+
+function loadUsers() {
+  try {
+    if (existsSync(USERS_FILE)) {
+      const parsed = JSON.parse(readFileSync(USERS_FILE, 'utf8'));
+      return Array.isArray(parsed) ? parsed : [];
+    }
+  } catch (e) {
+    console.error('Failed to load users:', e.message);
+  }
+  return [];
+}
+
+function saveUsers(users) {
+  writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
+}
+
+function computeExpiry(durationDays) {
+  if (durationDays === 'lifetime' || durationDays === null || durationDays === '' || durationDays === undefined || Number(durationDays) <= 0) {
+    return { expiresAt: null, durationLabel: 'Lifetime' };
+  }
+  const d = Math.max(1, Math.min(3650, parseInt(durationDays, 10) || 1));
+  return {
+    expiresAt: new Date(Date.now() + d * 86400000).toISOString(),
+    durationLabel: `${d} Hari`
+  };
+}
+
+function isUserExpired(u) {
+  return Boolean(u && u.expiresAt && Date.now() > new Date(u.expiresAt).getTime());
+}
+
+function randomPass(len = 8) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = crypto.randomBytes(len);
+  let out = '';
+  for (let i = 0; i < len; i++) out += chars[bytes[i] % chars.length];
+  return out;
+}
+
+function sanitizeUsername(raw) {
+  return String(raw || '').trim().toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, '');
+}
+
+function adminProfile() {
+  return { username: APP_USER, name: 'Admin Utama', role: 'admin', pengelola: '', expiresAt: null, durationLabel: 'Lifetime' };
+}
+
+function makeSessionToken(userObj) {
   const now = Date.now();
-  const payload = Buffer.from(JSON.stringify({ u: user, iat: now, exp: now + SESSION_TTL_MS })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ u: userObj.username, r: userObj.role, iat: now, exp: now + SESSION_TTL_MS })).toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
@@ -225,9 +287,24 @@ function verifySessionToken(token) {
   if (!safeEq(sig, expected)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!data || !safeEq(data.u, APP_USER)) return null;
-    if (!data.exp || Date.now() > data.exp) return null;
-    return data.u;
+    if (!data || !data.exp || Date.now() > data.exp) return null;
+    if (data.r === 'admin') {
+      return safeEq(data.u, APP_USER) ? adminProfile() : null;
+    }
+    if (data.r === 'operator') {
+      const op = loadUsers().find(u => safeEq(u.username.toLowerCase(), String(data.u || '').toLowerCase()));
+      if (!op || !op.active || isUserExpired(op)) return null;
+      return {
+        id: op.id,
+        username: op.username,
+        name: op.name,
+        role: 'operator',
+        pengelola: op.pengelola || '',
+        expiresAt: op.expiresAt || null,
+        durationLabel: op.durationLabel || 'Lifetime'
+      };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -247,24 +324,81 @@ function parseCookies(req) {
   return out;
 }
 
-function isAuthenticated(req) {
-  if (!AUTH_ENABLED) return true;
+function getAuthUser(req) {
+  if (!AUTH_ENABLED) return adminProfile();
   const cookies = parseCookies(req);
-  if (verifySessionToken(cookies[COOKIE_NAME])) return true;
+  const fromCookie = verifySessionToken(cookies[COOKIE_NAME]);
+  if (fromCookie) return fromCookie;
   const hdr = req.headers.authorization || '';
   if (hdr.startsWith('Basic ')) {
     const decoded = Buffer.from(hdr.slice(6), 'base64').toString('utf8');
     const idx = decoded.indexOf(':');
-    const user = idx >= 0 ? decoded.slice(0, idx) : '';
+    const user = idx >= 0 ? decoded.slice(0, idx).trim() : '';
     const pass = idx >= 0 ? decoded.slice(idx + 1) : '';
-    if (safeEq(user, APP_USER) && safeEq(pass, APP_PASS)) return true;
+    if (safeEq(user, APP_USER) && safeEq(pass, APP_PASS)) return adminProfile();
+    const op = loadUsers().find(u => safeEq(u.username.toLowerCase(), user.toLowerCase()));
+    if (op && op.active && !isUserExpired(op) && verifyPassword(pass, op.passwordHash)) {
+      return {
+        id: op.id,
+        username: op.username,
+        name: op.name,
+        role: 'operator',
+        pengelola: op.pengelola || '',
+        expiresAt: op.expiresAt || null,
+        durationLabel: op.durationLabel || 'Lifetime'
+      };
+    }
   }
-  return false;
+  return null;
+}
+
+function requireAdmin(req, res, next) {
+  if (!AUTH_ENABLED) return next();
+  if (req.authUser && req.authUser.role === 'admin') return next();
+  return res.status(403).json({ error: 'Akses khusus Admin Utama' });
+}
+
+function scopeDataForUser(dataStore, authUser) {
+  const debitur = dataStore.debitur || [];
+  const leads = dataStore.leads || [];
+  if (!authUser || authUser.role !== 'operator' || !String(authUser.pengelola || '').trim()) {
+    return { debitur, leads };
+  }
+  const scope = String(authUser.pengelola).trim().toLowerCase();
+  const mksByPhone = {};
+  const mksByName = {};
+  debitur.forEach(d => {
+    const hp = String(d.CU_HPNO || '').trim();
+    const nm = String(d.nama || '').trim().toUpperCase();
+    const mks = String(d.nama_mks || '').trim();
+    if (hp && mks) mksByPhone[hp] = mks;
+    if (nm && mks && !mksByName[nm]) mksByName[nm] = mks;
+  });
+  return {
+    debitur: debitur.filter(d => String(d.nama_mks || '').trim().toLowerCase() === scope),
+    leads: leads.filter(l => {
+      const hp = String(l['No HP'] || '').trim();
+      const nm = String(l['Nama Debitur'] || '').trim().toUpperCase();
+      const eff = l['PENGELOLA'] || mksByPhone[hp] || mksByName[nm] || l.nama_mks || '';
+      return String(eff).trim().toLowerCase() === scope;
+    })
+  };
 }
 
 app.get('/api/auth/status', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ enabled: AUTH_ENABLED, authenticated: isAuthenticated(req), user: isAuthenticated(req) ? APP_USER : null, ttlMinutes: SESSION_TTL_MIN });
+  const u = getAuthUser(req);
+  res.json({
+    enabled: AUTH_ENABLED,
+    authenticated: Boolean(u),
+    user: u?.username || null,
+    name: u?.name || null,
+    role: u?.role || null,
+    pengelola: u?.pengelola || '',
+    expiresAt: u?.expiresAt || null,
+    durationLabel: u?.durationLabel || null,
+    ttlMinutes: SESSION_TTL_MIN
+  });
 });
 
 app.post('/api/auth/login', (req, res) => {
@@ -279,10 +413,11 @@ app.post('/api/auth/login', (req, res) => {
   if (rec && now >= rec.resetAt) loginAttempts.delete(ip);
 
   const { username, password } = req.body || {};
-  if (safeEq(String(username || '').trim(), APP_USER) && safeEq(String(password || ''), APP_PASS)) {
-    loginAttempts.delete(ip);
-    const token = makeSessionToken(APP_USER);
-    const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const uname = String(username || '').trim();
+  const pass = String(password || '');
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const setSessionCookie = (userObj) => {
+    const token = makeSessionToken(userObj);
     // Session-only cookie (no Max-Age): expires automatically when browser closes OR after SESSION_TTL_MINUTES
     const attrs = [
       `${COOKIE_NAME}=${encodeURIComponent(token)}`,
@@ -292,7 +427,27 @@ app.post('/api/auth/login', (req, res) => {
       isHttps ? 'Secure' : ''
     ].filter(Boolean).join('; ');
     res.setHeader('Set-Cookie', attrs);
-    return res.json({ success: true, user: APP_USER });
+  };
+
+  if (safeEq(uname, APP_USER) && safeEq(pass, APP_PASS)) {
+    loginAttempts.delete(ip);
+    const admin = adminProfile();
+    setSessionCookie(admin);
+    return res.json({ success: true, user: admin.username, role: 'admin', name: admin.name, expiresAt: null });
+  }
+
+  const op = loadUsers().find(u => safeEq(u.username.toLowerCase(), uname.toLowerCase()));
+  if (op && verifyPassword(pass, op.passwordHash)) {
+    if (!op.active) {
+      return res.status(403).json({ error: 'Akun operator dinonaktifkan oleh Admin.' });
+    }
+    if (isUserExpired(op)) {
+      return res.status(403).json({ error: 'Masa aktif akun operator sudah berakhir. Hubungi Admin untuk perpanjangan.' });
+    }
+    loginAttempts.delete(ip);
+    const opProfile = { id: op.id, username: op.username, name: op.name, role: 'operator', pengelola: op.pengelola || '', expiresAt: op.expiresAt || null };
+    setSessionCookie(opProfile);
+    return res.json({ success: true, user: op.username, role: 'operator', name: op.name, expiresAt: op.expiresAt || null });
   }
 
   const nextCount = (rec && now < rec.resetAt ? rec.count : 0) + 1;
@@ -307,7 +462,7 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 app.get('/login', (req, res) => {
-  if (!AUTH_ENABLED || isAuthenticated(req)) return res.redirect('/');
+  if (!AUTH_ENABLED || getAuthUser(req)) return res.redirect('/');
   res.sendFile(join(__dirname, 'public', 'login.html'));
 });
 
@@ -317,16 +472,191 @@ if (AUTH_ENABLED) {
     if (p === '/login.html' || p === '/login' || p === '/styles.css' || p === '/api/health' || p === '/api/auth/login' || p === '/api/auth/status') {
       return next();
     }
-    if (isAuthenticated(req)) return next();
+    const u = getAuthUser(req);
+    if (u) {
+      req.authUser = u;
+      return next();
+    }
     if (p.startsWith('/api/')) {
       return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
     }
     return res.redirect('/login.html');
   });
+} else {
+  app.use((req, res, next) => {
+    req.authUser = adminProfile();
+    next();
+  });
 }
 
+// Operator Account Management (Admin Only)
+app.get('/api/users', requireAdmin, (req, res) => {
+  const users = loadUsers().map(u => ({
+    id: u.id,
+    username: u.username,
+    name: u.name,
+    pengelola: u.pengelola || '',
+    active: u.active !== false,
+    durationLabel: u.durationLabel || 'Lifetime',
+    expiresAt: u.expiresAt || null,
+    isExpired: isUserExpired(u),
+    createdAt: u.createdAt
+  }));
+  res.json(users);
+});
+
+app.post('/api/users', requireAdmin, (req, res) => {
+  try {
+    const { username, name, password, pengelola, durationDays } = req.body || {};
+    const uname = sanitizeUsername(username);
+    if (!uname || !/^[a-z0-9._-]{3,32}$/.test(uname)) {
+      return res.status(400).json({ error: 'Username harus 3–32 karakter (huruf, angka, titik, _, -)' });
+    }
+    if (uname === APP_USER.toLowerCase()) {
+      return res.status(400).json({ error: 'Username tidak boleh sama dengan Admin Utama' });
+    }
+    if (!password || String(password).length < 4) {
+      return res.status(400).json({ error: 'Password minimal 4 karakter' });
+    }
+    const users = loadUsers();
+    if (users.some(u => u.username.toLowerCase() === uname)) {
+      return res.status(400).json({ error: `Username "${uname}" sudah terdaftar` });
+    }
+    const { expiresAt, durationLabel } = computeExpiry(durationDays);
+    const created = {
+      id: `op_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+      username: uname,
+      name: String(name || uname).trim(),
+      passwordHash: hashPassword(password),
+      pengelola: String(pengelola || '').trim(),
+      active: true,
+      durationLabel,
+      expiresAt,
+      createdAt: new Date().toISOString()
+    };
+    users.push(created);
+    saveUsers(users);
+    res.json({ success: true, user: { id: created.id, username: created.username, name: created.name, pengelola: created.pengelola, active: true, durationLabel, expiresAt } });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/users/bulk', requireAdmin, (req, res) => {
+  try {
+    const { mode = 'prefix', prefix = 'op', count = 5, startNumber = 1, lines = '', passwordMode = 'random', fixedPassword = '', pengelola = '', durationDays = 30 } = req.body || {};
+    if (passwordMode === 'fixed' && (!fixedPassword || String(fixedPassword).length < 4)) {
+      return res.status(400).json({ error: 'Password tetap minimal 4 karakter' });
+    }
+    const users = loadUsers();
+    const existing = new Set([APP_USER.toLowerCase(), ...users.map(u => u.username.toLowerCase())]);
+    const { expiresAt, durationLabel } = computeExpiry(durationDays);
+    const created = [];
+    const skipped = [];
+
+    const addOperator = (rawUser, rawName, rawPengelola) => {
+      const uname = sanitizeUsername(rawUser);
+      if (!uname || uname.length < 3 || uname.length > 32) {
+        skipped.push({ input: rawUser, reason: 'Username tidak valid (min 3 karakter)' });
+        return false;
+      }
+      if (existing.has(uname)) {
+        skipped.push({ input: uname, reason: 'Sudah terdaftar' });
+        return false;
+      }
+      const plainPw = passwordMode === 'fixed' ? String(fixedPassword) : randomPass(8);
+      const rec = {
+        id: `op_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        username: uname,
+        name: String(rawName || uname).trim(),
+        passwordHash: hashPassword(plainPw),
+        pengelola: String(rawPengelola !== undefined ? rawPengelola : pengelola).trim(),
+        active: true,
+        durationLabel,
+        expiresAt,
+        createdAt: new Date().toISOString()
+      };
+      users.push(rec);
+      existing.add(uname);
+      created.push({ username: rec.username, name: rec.name, password: plainPw, pengelola: rec.pengelola || 'Semua', durationLabel, expiresAt });
+      return true;
+    };
+
+    if (mode === 'list') {
+      const rows = String(lines || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (!rows.length) return res.status(400).json({ error: 'Daftar akun masih kosong' });
+      if (rows.length > 200) return res.status(400).json({ error: 'Maksimal 200 akun per generate' });
+      rows.forEach(line => {
+        const parts = line.split(/[,\t;]+/).map(s => s.trim()).filter(Boolean);
+        if (parts.length === 1) {
+          addOperator(parts[0], parts[0], pengelola);
+        } else {
+          addOperator(parts[0], parts[1] || parts[0], parts[2] !== undefined ? parts[2] : pengelola);
+        }
+      });
+    } else {
+      const total = Math.max(1, Math.min(100, parseInt(count, 10) || 1));
+      const base = sanitizeUsername(prefix) || 'op';
+      let num = Math.max(1, parseInt(startNumber, 10) || 1);
+      let guard = 0;
+      while (created.length < total && guard < total + 500) {
+        const candidate = `${base}${num}`;
+        if (!existing.has(candidate)) {
+          addOperator(candidate, `${prefix.trim() || 'Operator'} ${num}`, pengelola);
+        }
+        num++;
+        guard++;
+      }
+    }
+
+    if (created.length) saveUsers(users);
+    res.json({ success: true, created, skipped });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/users/:id', requireAdmin, (req, res) => {
+  try {
+    const users = loadUsers();
+    const idx = users.findIndex(u => u.id === req.params.id);
+    if (idx < 0) return res.status(404).json({ error: 'Akun tidak ditemukan' });
+    const u = users[idx];
+    const { name, pengelola, active, durationDays, password } = req.body || {};
+    if (name !== undefined) u.name = String(name).trim() || u.username;
+    if (pengelola !== undefined) u.pengelola = String(pengelola).trim();
+    if (active !== undefined) u.active = Boolean(active);
+    if (durationDays !== undefined) {
+      const { expiresAt, durationLabel } = computeExpiry(durationDays);
+      u.expiresAt = expiresAt;
+      u.durationLabel = durationLabel;
+    }
+    if (password && String(password).length >= 4) {
+      u.passwordHash = hashPassword(password);
+    } else if (password && String(password).length > 0) {
+      return res.status(400).json({ error: 'Password minimal 4 karakter' });
+    }
+    saveUsers(users);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/users/:id', requireAdmin, (req, res) => {
+  try {
+    const users = loadUsers();
+    const next = users.filter(u => u.id !== req.params.id);
+    if (next.length === users.length) return res.status(404).json({ error: 'Akun tidak ditemukan' });
+    saveUsers(next);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Clear / empty database (debitur & leads only; keeps templates, settings & logs)
-app.post('/api/clear-database', (req, res) => {
+app.post('/api/clear-database', requireAdmin, (req, res) => {
   try {
     const data = loadData();
     data.debitur = [];
@@ -410,7 +740,7 @@ app.get('/api/status', (req, res) => {
 });
 
 // Upload Excel data
-app.post('/api/upload-excel', (req, res) => {
+app.post('/api/upload-excel', requireAdmin, (req, res) => {
   try {
     if (!req.files || !req.files.file) {
       return res.status(400).json({ error: 'No file uploaded' });
@@ -568,14 +898,18 @@ app.post('/api/send-bulk', async (req, res) => {
   }
 });
 
-// Get messages
+// Get messages (scoped for operator, full for admin)
 app.get('/api/messages', (req, res) => {
   const data = loadData();
-  res.json(data.messages.slice(-100));
+  let msgs = data.messages || [];
+  if (req.authUser && req.authUser.role === 'operator') {
+    msgs = msgs.filter(m => !m.sentBy || m.sentBy === req.authUser.username);
+  }
+  res.json(msgs.slice(-100));
 });
 
 // Delete specific messages by ids
-app.post('/api/messages/delete', (req, res) => {
+app.post('/api/messages/delete', requireAdmin, (req, res) => {
   try {
     const { ids } = req.body || {};
     if (!Array.isArray(ids) || !ids.length) {
@@ -635,7 +969,7 @@ app.get('/api/bills', (req, res) => {
 });
 
 // API endpoint to get QR code
-app.get('/api/qr-code', (req, res) => {
+app.get('/api/qr-code', requireAdmin, (req, res) => {
   const qr = waService.getQRCode();
   if (qr) {
     res.json({ qrText: qr });
@@ -696,7 +1030,7 @@ app.get('/api/followup-stats', (req, res) => {
 });
 
 // Auto-load database dari folder Database (Database/Database.xlsx)
-app.post('/api/upload-database-auto', (req, res) => {
+app.post('/api/upload-database-auto', requireAdmin, (req, res) => {
   try {
     const dbPath = join(__dirname, 'Database', 'Database.xlsx');
     
@@ -752,7 +1086,7 @@ app.post('/api/upload-database-auto', (req, res) => {
 });
 
 // Manual upload Excel
-app.post('/api/upload-excel-manual', (req, res) => {
+app.post('/api/upload-excel-manual', requireAdmin, (req, res) => {
   try {
     if (!req.files || !req.files.file) {
       return res.status(400).json({ error: 'No file uploaded' });
@@ -850,7 +1184,7 @@ app.get('/api/templates', (req, res) => {
 });
 
 // Set default template per category
-app.post('/api/templates/default', (req, res) => {
+app.post('/api/templates/default', requireAdmin, (req, res) => {
   try {
     const { category, id } = req.body;
     if (!category || !id) {
@@ -874,7 +1208,7 @@ app.post('/api/templates/default', (req, res) => {
 });
 
 // Save template
-app.post('/api/templates', (req, res) => {
+app.post('/api/templates', requireAdmin, (req, res) => {
   try {
     const { name, category, text } = req.body;
     
@@ -893,7 +1227,7 @@ app.post('/api/templates', (req, res) => {
 });
 
 // Delete template
-app.delete('/api/templates/:id', (req, res) => {
+app.delete('/api/templates/:id', requireAdmin, (req, res) => {
   try {
     const id = req.params.id;
     if (customTemplates[id]) {
@@ -909,7 +1243,7 @@ app.delete('/api/templates/:id', (req, res) => {
 });
 
 // Update template
-app.put('/api/templates/:id', (req, res) => {
+app.put('/api/templates/:id', requireAdmin, (req, res) => {
   try {
     const id = req.params.id;
     const { name, text } = req.body;
@@ -946,7 +1280,7 @@ app.get('/api/settings', (req, res) => {
 });
 
 // Save settings
-app.post('/api/settings', (req, res) => {
+app.post('/api/settings', requireAdmin, (req, res) => {
   try {
     const { messageDelay, randomJitter, rowsPerPage, waPollSec, confirmBulk, autoRefreshOnTab, duplicateGuard } = req.body;
     if (messageDelay !== undefined && (typeof messageDelay !== 'number' || messageDelay < 1)) {
@@ -985,7 +1319,7 @@ app.get('/api/bot-info', (req, res) => {
 });
 
 // Clear logs & message history
-app.post('/api/clear-logs', (req, res) => {
+app.post('/api/clear-logs', requireAdmin, (req, res) => {
   try {
     saveLogs([]);
     const dataStore = loadData();
@@ -997,7 +1331,7 @@ app.post('/api/clear-logs', (req, res) => {
   }
 });
 
-app.post('/api/clear-messages', (req, res) => {
+app.post('/api/clear-messages', requireAdmin, (req, res) => {
   try {
     const dataStore = loadData();
     dataStore.messages = [];
@@ -1102,6 +1436,7 @@ app.post('/api/send-message-direct', async (req, res) => {
       name: name || 'Unknown',
       message: loggedMsg,
       hasImage: Boolean(media),
+      sentBy: req.authUser?.username || 'admin',
       status,
       error: errorMsg,
       notRegistered,
@@ -1126,9 +1461,13 @@ app.get('/api/export-excel', (req, res) => {
   try {
     const tab = String(req.query.tab || 'all').toLowerCase();
     const dataStore = loadData();
-    const debitur = dataStore.debitur || [];
-    const leads = dataStore.leads || [];
-    const messages = dataStore.messages || [];
+    const scoped = scopeDataForUser(dataStore, req.authUser);
+    const debitur = scoped.debitur;
+    const leads = scoped.leads;
+    let messages = dataStore.messages || [];
+    if (req.authUser && req.authUser.role === 'operator') {
+      messages = messages.filter(m => !m.sentBy || m.sentBy === req.authUser.username);
+    }
 
     const now = new Date();
     const today = now.getDate();
@@ -1216,9 +1555,10 @@ app.get('/api/export-excel', (req, res) => {
 app.get('/api/database', (req, res) => {
   try {
     const dataStore = loadData();
+    const scoped = scopeDataForUser(dataStore, req.authUser);
     res.json({
-      debitur: dataStore.debitur || [],
-      leads: dataStore.leads || []
+      debitur: scoped.debitur,
+      leads: scoped.leads
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1243,7 +1583,7 @@ app.get('/api/bot-info', (req, res) => {
 });
 
 // Reset WhatsApp connection
-app.post('/api/reset-whatsapp', async (req, res) => {
+app.post('/api/reset-whatsapp', requireAdmin, async (req, res) => {
   try {
     const success = await waService.resetWhatsApp();
     res.json({ success, message: success ? 'WhatsApp reset & generating new QR' : 'Reset failed' });
