@@ -11,12 +11,12 @@ services:
     environment:
       - PORT=3000
       - HOST=0.0.0.0
-      - TZ=Asia/Jakarta
+      - TZ=${TZ:-Asia/Jakarta}
       - DATA_DIR=/app/storage
-      - AUTH_ENABLED=true
-      - APP_USER=admin
-      - APP_PASS=remindo123
-      - SESSION_TTL_MINUTES=30
+      - AUTH_ENABLED=${AUTH_ENABLED:-true}
+      - APP_USER=${APP_USER:-admin}
+      - APP_PASS=${APP_PASS:-remindo123}
+      - SESSION_TTL_MINUTES=${SESSION_TTL_MINUTES:-30}
     volumes:
       - ./Database:/app/Database
       - ./auth_info_baileys:/app/auth_info_baileys

@@ -1,4 +1,5 @@
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 const crypto = require('crypto');
 const express = require('express');
 const fileUpload = require('express-fileupload');
@@ -7,7 +8,6 @@ const { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } = req
 const { join } = require('path');
 const cron = require('node-cron');
 const XLSX = require('xlsx');
-const path = require('path');
 const { createRequire } = require('module');
 
 // Initialize Express APP FIRST
