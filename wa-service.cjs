@@ -263,8 +263,8 @@ async function sendMessage(sessionKey = 'admin', phone, message, media = null, p
 
     return { success: true, jid, messageId: result.key.id, myNumber: myNum };
   } catch (err) {
-    const detail = err?.output?.payload?.message || err?.data || err?.message || String(err);
-    console.error(`❌ [${key}] Failed to send message to ${phone}:`, detail);
+    const detail = err?.message || err?.output?.payload?.message || String(err);
+    console.error(`❌ [${key}] Failed to send message to ${phone}:`, detail, err?.output?.statusCode || '', err?.data || '');
     throw new Error(String(detail));
   }
 }
