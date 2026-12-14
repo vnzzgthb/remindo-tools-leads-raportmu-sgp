@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Remindo Tools</title>
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -363,16 +364,9 @@
       <div class="fgroup"><label>Batasi Data Pengelola (Opsional)</label>
         <select class="inp" id="uPengelola"><option value="">Semua Pengelola (Akses Penuh Data)</option></select>
       </div>
-      <div class="fgroup"><label>Masa Aktif Akun</label>
-        <div class="dur-presets" id="uDurPresets">
-          <button type="button" class="dur-btn" data-d="1" onclick="setDurPreset('u',1)">1 Hari</button>
-          <button type="button" class="dur-btn" data-d="2" onclick="setDurPreset('u',2)">2 Hari</button>
-          <button type="button" class="dur-btn" data-d="7" onclick="setDurPreset('u',7)">7 Hari</button>
-          <button type="button" class="dur-btn active" data-d="30" onclick="setDurPreset('u',30)">30 Hari</button>
-          <button type="button" class="dur-btn" data-d="lifetime" onclick="setDurPreset('u','lifetime')">Lifetime</button>
-        </div>
-        <input type="number" class="inp" id="uDurDays" min="1" max="3650" value="30" placeholder="Jumlah hari (kosongkan = Lifetime)" oninput="syncDurCustom('u')">
-        <div class="hint" id="uDurInfo">Masa aktif: <b>30 Hari</b> sejak disimpan.</div>
+      <div class="fgroup"><label>Masa Aktif Akun (Hari)</label>
+        <input type="number" class="inp" id="uDurDays" min="0" max="3650" value="30" placeholder="0 = Lifetime, atau isi jumlah hari (misal 1, 2, 30)" oninput="syncDurCustom('u')">
+        <div class="hint" id="uDurInfo">Isi <b>0</b> untuk <b>Lifetime (Selamanya)</b>, atau masukkan jumlah hari (misal: <code>1</code>, <code>2</code>, <code>30</code>). Saat ini: <b>30 Hari</b>.</div>
       </div>
     </div>
     <div class="modal-f">
@@ -416,16 +410,9 @@
         </div>
       </div>
       <div class="fgroup" id="buFixedPwWrap" style="display:none"><label>Password Tetap</label><input class="inp" id="buFixedPw" placeholder="Min. 4 karakter"></div>
-      <div class="fgroup"><label>Masa Aktif Semua Akun</label>
-        <div class="dur-presets" id="buDurPresets">
-          <button type="button" class="dur-btn" data-d="1" onclick="setDurPreset('bu',1)">1 Hari</button>
-          <button type="button" class="dur-btn" data-d="2" onclick="setDurPreset('bu',2)">2 Hari</button>
-          <button type="button" class="dur-btn" data-d="7" onclick="setDurPreset('bu',7)">7 Hari</button>
-          <button type="button" class="dur-btn active" data-d="30" onclick="setDurPreset('bu',30)">30 Hari</button>
-          <button type="button" class="dur-btn" data-d="lifetime" onclick="setDurPreset('bu','lifetime')">Lifetime</button>
-        </div>
-        <input type="number" class="inp" id="buDurDays" min="1" max="3650" value="30" placeholder="Jumlah hari (kosongkan = Lifetime)" oninput="syncDurCustom('bu')">
-        <div class="hint" id="buDurInfo">Masa aktif: <b>30 Hari</b> untuk semua akun yang dibuat.</div>
+      <div class="fgroup"><label>Masa Aktif Semua Akun (Hari)</label>
+        <input type="number" class="inp" id="buDurDays" min="0" max="3650" value="30" placeholder="0 = Lifetime, atau isi jumlah hari (misal 1, 2, 30)" oninput="syncDurCustom('bu')">
+        <div class="hint" id="buDurInfo">Isi <b>0</b> untuk <b>Lifetime (Selamanya)</b>, atau masukkan jumlah hari (misal: <code>1</code>, <code>2</code>, <code>30</code>). Saat ini: <b>30 Hari</b>.</div>
       </div>
       <div id="buResultWrap" style="display:none">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
@@ -510,7 +497,7 @@ function fmtTglJT(v){const n=parseInt(v);if(!n)return'-';const now=new Date();co
 function buildPanels(){
   TABS.forEach(tab=>{
     const m=TAB_META[tab],isLeads=tab==='leads';
-    const extraFilter=tab==='overdue'?`<select class="inp" id="fkol-${tab}" onchange="render('${tab}',1)"><option value="">Semua KOL</option></select>`:tab==='leads'?`<select class="inp" id="ftind-${tab}" onchange="render('${tab}',1)"><option value="">Semua Tindakan</option></select>`:'';
+    const extraFilter=tab==='overdue'?`<select class="inp" id="fkol-${tab}" onchange="render('${tab}',1)"><option value="">Semua KOL</option></select>`:tab==='leads'?`<select class="inp" id="felig-${tab}" onchange="render('${tab}',1)"><option value="">Semua Eligible</option></select>`:'';
     const heads=isLeads
       ?`<th style="width:17%">Nama</th><th style="width:12%">No HP</th><th class="ctr" style="width:7%">Unit</th><th class="ctr" style="width:9%">Produk</th><th class="ctr" style="width:8%">Eligible</th><th class="num" style="width:12%">Max Limit</th><th style="width:13%">Pengelola</th><th class="ctr tindakan" style="width:14%">Tindakan</th>`
       :tab==='overdue'
@@ -558,7 +545,7 @@ function populateFilters(tab){
   fillSel('fprod-'+tab,'Semua Produk',rows.map(r=>isLeads?(r['prod_1']||r['Leads Group']):r.produk));
   fillSel('fagent-'+tab,'Semua Pengelola',rows.map(r=>isLeads?r._pengelola:r.nama_mks));
   if(tab==='overdue')fillSel('fkol-overdue','Semua KOL',rows.map(r=>r.kol_Is));
-  if(tab==='leads')fillSel('ftind-leads','Semua Tindakan',rows.map(r=>r['Tindakan']));
+  if(tab==='leads')fillSel('felig-leads','Semua Eligible',rows.map(r=>r['Eligible_1']));
 }
 
 function filteredRowsOf(tab){
@@ -567,14 +554,14 @@ function filteredRowsOf(tab){
   const fp=$('fprod-'+tab)?.value||'';
   const fa=$('fagent-'+tab)?.value||'';
   const fk=tab==='overdue'?($('fkol-overdue')?.value||''):'';
-  const ft=tab==='leads'?($('ftind-leads')?.value||''):'';
-  const hasFilter=Boolean(q||fp||fa||fk||ft);
+  const fe=tab==='leads'?($('felig-leads')?.value||''):'';
+  const hasFilter=Boolean(q||fp||fa||fk||fe);
   const rst=$('freset-'+tab);if(rst)rst.style.display=hasFilter?'':'none';
   const rows=base.filter(r=>{
     if(fp){const p=String(isLeads?(r['prod_1']||r['Leads Group']||''):(r.produk||'')).trim();if(p!==fp)return false;}
     if(fa){const a=String(isLeads?(r._pengelola||''):(r.nama_mks||'')).trim();if(a!==fa)return false;}
     if(fk&&String(r.kol_Is||'').trim()!==fk)return false;
-    if(ft&&String(r['Tindakan']||'').trim()!==ft)return false;
+    if(fe&&String(r['Eligible_1']||'').trim()!==fe)return false;
     if(q){
       const hay=isLeads
         ?[r['Nama Debitur'],r['No HP'],r['Kode Unit'],r['Nama Unit'],r['prod_1'],r['Leads Group'],r['Eligible_1'],r._pengelola,r['Tindakan']]
@@ -593,7 +580,7 @@ function resetFilters(tab){
   if($('fprod-'+tab))$('fprod-'+tab).value='';
   if($('fagent-'+tab))$('fagent-'+tab).value='';
   if($('fkol-'+tab))$('fkol-'+tab).value='';
-  if($('ftind-'+tab))$('ftind-'+tab).value='';
+  if($('felig-'+tab))$('felig-'+tab).value='';
   render(tab,1);
 }
 
@@ -1164,25 +1151,16 @@ function fillPengelolaDropdowns(){
   if($('uPengelola'))$('uPengelola').innerHTML=opts;
   if($('buPengelola'))$('buPengelola').innerHTML=`<option value="">Semua Pengelola</option>`+agents.map(a=>`<option value="${esc(a)}">${esc(a)}</option>`).join('');
 }
-function setDurPreset(prefix,val){
-  const box=$(prefix+'DurPresets');
-  if(box)box.querySelectorAll('.dur-btn').forEach(b=>b.classList.toggle('active',String(b.dataset.d)===String(val)));
-  const inp=$(prefix+'DurDays');
-  const info=$(prefix+'DurInfo');
-  if(val==='lifetime'){
-    if(inp)inp.value='';
-    if(info)info.innerHTML='Masa aktif: <b>Lifetime (Selamanya)</b> selama tidak dinonaktifkan.';
-  }else{
-    if(inp)inp.value=val;
-    if(info)info.innerHTML=`Masa aktif: <b>${val} Hari</b> sejak disimpan.`;
-  }
-}
 function syncDurCustom(prefix){
-  const v=$(prefix+'DurDays').value.trim();
-  const box=$(prefix+'DurPresets');
-  if(box)box.querySelectorAll('.dur-btn').forEach(b=>b.classList.toggle('active',v?String(b.dataset.d)===v:b.dataset.d==='lifetime'));
+  const raw=$(prefix+'DurDays').value.trim();
+  const n=parseInt(raw,10);
   const info=$(prefix+'DurInfo');
-  if(info)info.innerHTML=v?`Masa aktif: <b>${v} Hari</b> sejak disimpan.`:'Masa aktif: <b>Lifetime (Selamanya)</b>.';
+  if(!info)return;
+  if(raw===''||isNaN(n)||n<=0){
+    info.innerHTML='Isi <b>0</b> untuk <b>Lifetime (Selamanya)</b>, atau masukkan jumlah hari. Saat ini: <b>Lifetime (Selamanya)</b>.';
+  }else{
+    info.innerHTML=`Isi <b>0</b> untuk <b>Lifetime (Selamanya)</b>, atau masukkan jumlah hari. Saat ini: <b>${n} Hari</b> sejak disimpan.`;
+  }
 }
 function fmtUserExpiry(u){
   if(!u.active)return'<span class="badge b-gray">Nonaktif</span>';
@@ -1224,7 +1202,8 @@ function openUserModal(){
   $('uName').value='';$('uPassword').value=genSimplePass();
   $('uPwHint').textContent='(min. 4 karakter)';
   $('uPengelola').value='';
-  setDurPreset('u',30);
+  $('uDurDays').value='30';
+  syncDurCustom('u');
   openModal('mUser');
 }
 function editUser(id){
@@ -1236,8 +1215,8 @@ function editUser(id){
   $('uName').value=u.name;$('uPassword').value='';
   $('uPwHint').textContent='(kosongkan jika tidak ingin mengganti password)';
   $('uPengelola').value=u.pengelola||'';
-  if(!u.expiresAt)setDurPreset('u','lifetime');
-  else{const d=Math.max(1,Math.ceil((new Date(u.expiresAt)-Date.now())/86400000));setDurPreset('u',d);}
+  $('uDurDays').value=!u.expiresAt?'0':String(Math.max(1,Math.ceil((new Date(u.expiresAt)-Date.now())/86400000)));
+  syncDurCustom('u');
   openModal('mUser');
 }
 async function saveUser(){
@@ -1246,8 +1225,8 @@ async function saveUser(){
   const name=$('uName').value.trim();
   const password=$('uPassword').value;
   const pengelola=$('uPengelola').value;
-  const rawDur=$('uDurDays').value.trim();
-  const durationDays=rawDur?parseInt(rawDur,10):'lifetime';
+  const nDur=parseInt($('uDurDays').value.trim(),10);
+  const durationDays=(isNaN(nDur)||nDur<=0)?0:nDur;
   try{
     if(!id){
       if(!username||!password){toast('Username & password wajib diisi',false);return;}
@@ -1285,7 +1264,8 @@ function openBulkUsersModal(){
   $('buResultWrap').style.display='none';
   $('buResultBody').innerHTML='';
   switchBulkMode('prefix');
-  setDurPreset('bu',30);
+  $('buDurDays').value='30';
+  syncDurCustom('bu');
   openModal('mBulkUsers');
 }
 function switchBulkMode(m){
@@ -1296,8 +1276,8 @@ function switchBulkMode(m){
   $('bulkListBox').style.display=m==='list'?'':'none';
 }
 async function runBulkUsers(){
-  const rawDur=$('buDurDays').value.trim();
-  const durationDays=rawDur?parseInt(rawDur,10):'lifetime';
+  const nDur=parseInt($('buDurDays').value.trim(),10);
+  const durationDays=(isNaN(nDur)||nDur<=0)?0:nDur;
   const payload={
     mode:bulkMode,
     prefix:$('buPrefix').value.trim(),

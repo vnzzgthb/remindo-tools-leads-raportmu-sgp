@@ -1,22 +1,60 @@
+name: remindo-tools
 services:
   remindo-tools:
     build: .
+    image: remindo-tools:latest
     container_name: remindo-tools
     restart: unless-stopped
     ports:
-      - "${PORT:-3000}:3000"
+      # Ubah port kiri jika port 3000 sudah dipakai (misal 3001:3000)
+      - "3000:3000"
     environment:
       - PORT=3000
       - HOST=0.0.0.0
-      - TZ=${TZ:-Asia/Jakarta}
+      - TZ=Asia/Jakarta
       - DATA_DIR=/app/storage
-      - AUTH_ENABLED=${AUTH_ENABLED:-true}
-      - APP_USER=${APP_USER:-admin}
-      - APP_PASS=${APP_PASS:-remindo123}
+      - AUTH_ENABLED=true
+      - APP_USER=admin
+      - APP_PASS=remindo123
+      - SESSION_TTL_MINUTES=30
     volumes:
       - ./Database:/app/Database
       - ./auth_info_baileys:/app/auth_info_baileys
       - ./storage:/app/storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    x-casaos:
+      envs:
+        - container: APP_USER
+          description:
+            en_us: Username Admin Utama
+        - container: APP_PASS
+          description:
+            en_us: Password Admin Utama
+        - container: AUTH_ENABLED
+          description:
+            en_us: Aktifkan halaman login (true/false)
+        - container: SESSION_TTL_MINUTES
+          description:
+            en_us: Durasi sesi login dalam menit
+      ports:
+        - container: "3000"
+          description:
+            en_us: Web UI Port
+      volumes:
+        - container: /app/Database
+          description:
+            en_us: Folder file Database.xlsx
+        - container: /app/auth_info_baileys
+          description:
+            en_us: Sesi login WhatsApp
+        - container: /app/storage
+          description:
+            en_us: Penyimpanan data, log, dan akun operator
 
   # Opsional: jalankan bersama Cloudflare Tunnel dengan:
   # docker compose --profile cloudflare up -d --build
@@ -28,3 +66,23 @@ services:
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
     depends_on:
       - remindo-tools
+
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+    - arm
+  main: remindo-tools
+  author: vnzzgthb
+  category: Productivity
+  hostname: ""
+  icon: https://raw.githubusercontent.com/vnzzgthb/remindo-tools-leads-raportmu-sgp/main/public/logo.svg
+  index: /
+  port_map: "3000"
+  scheme: http
+  title:
+    en_us: Remindo Tools
+  tagline:
+    en_us: WhatsApp Collection & Leads Workspace
+  description:
+    en_us: Dashboard penagihan, leads, broadcast WhatsApp, analitik, dan manajemen multi-akun operator.

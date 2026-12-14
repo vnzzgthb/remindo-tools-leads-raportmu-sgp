@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const express = require('express');
 const fileUpload = require('express-fileupload');
 const cors = require('cors');
-const { readFileSync, writeFileSync, existsSync, mkdirSync } = require('fs');
+const { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } = require('fs');
 const { join } = require('path');
 const cron = require('node-cron');
 const XLSX = require('xlsx');
@@ -422,7 +422,7 @@ app.post('/api/auth/login', (req, res) => {
     const attrs = [
       `${COOKIE_NAME}=${encodeURIComponent(token)}`,
       'HttpOnly',
-      'SameSite=Strict',
+      'SameSite=Lax',
       'Path=/',
       isHttps ? 'Secure' : ''
     ].filter(Boolean).join('; ');
@@ -457,7 +457,7 @@ app.post('/api/auth/login', (req, res) => {
 
 app.post('/api/auth/logout', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
+  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
   res.json({ success: true });
 });
 
@@ -469,7 +469,7 @@ app.get('/login', (req, res) => {
 if (AUTH_ENABLED) {
   app.use((req, res, next) => {
     const p = req.path;
-    if (p === '/login.html' || p === '/login' || p === '/styles.css' || p === '/api/health' || p === '/api/auth/login' || p === '/api/auth/status') {
+    if (p === '/login.html' || p === '/login' || p === '/styles.css' || p === '/logo.svg' || p === '/favicon.ico' || p === '/api/health' || p === '/api/auth/login' || p === '/api/auth/status') {
       return next();
     }
     const u = getAuthUser(req);
@@ -986,18 +986,44 @@ cron.schedule('0 * * * *', async () => {
   timezone: "Asia/Jakarta"
 });
 
+function ensureSampleDatabase() {
+  try {
+    const dbDir = join(__dirname, 'Database');
+    if (!existsSync(dbDir)) mkdirSync(dbDir, { recursive: true });
+    const target = join(dbDir, 'Database.xlsx');
+    if (!existsSync(target)) {
+      const candidates = [
+        join(dbDir, 'Database.example.xlsx'),
+        join(__dirname, 'defaults', 'Database.example.xlsx')
+      ];
+      for (const src of candidates) {
+        if (existsSync(src)) {
+          copyFileSync(src, target);
+          console.log('📄 Sample database disalin ke Database/Database.xlsx');
+          break;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('⚠️ Gagal menyiapkan sample database:', err.message);
+  }
+}
+
 console.log('Server starting...');
-initializeWhatsApp().then(() => {
-  console.log('WhatsApp service ready');
-  // Load templates and settings
-  loadTemplates();
-  loadSettings();
-  const PORT = process.env.PORT || 3000;
-  const HOST = process.env.HOST || '0.0.0.0';
-  app.listen(PORT, HOST, () => {
-    console.log(`Server running at http://${HOST}:${PORT}`);
-  });
+ensureSampleDatabase();
+loadTemplates();
+loadSettings();
+
+const PORT = process.env.PORT || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
+app.listen(PORT, HOST, () => {
+  console.log(`Server running at http://${HOST}:${PORT}`);
 });
+
+// Initialize WhatsApp in background so HTTP server & healthcheck are ready immediately
+initializeWhatsApp()
+  .then(() => console.log('WhatsApp service ready'))
+  .catch(err => console.error('WhatsApp init error:', err.message));
 
 // Follow-up stats route
 function getFollowUpStats() {

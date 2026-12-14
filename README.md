@@ -1,261 +1,181 @@
+<p align="center">
+  <img src="public/logo.svg" alt="Remindo Tools Logo" width="72" height="72" />
+</p>
+
 # Remindo Tools — WhatsApp Collection & Sales Workspace
 
-Aplikasi web lokal & self-hosted untuk membantu tim penagihan dan sales membaca database Excel debitur/leads, memantau jatuh tempo, melihat analitik portfolio, serta mengirim pengingat & broadcast WhatsApp secara otomatis maupun manual.
+Aplikasi web self-hosted untuk tim penagihan & sales: membaca database Excel debitur/leads, memantau jatuh tempo, analitik portfolio, broadcast WhatsApp (teks & gambar/brosur), serta manajemen multi-akun **Admin Utama** dan **Operator**.
 
 ---
 
 ## Fitur Utama
 
 - **Dashboard Penagihan Lengkap:** Kategori otomatis **Hari Ini**, **JT H+3**, **Overdue**, **Sulit Koleksi**, dan **Leads**.
-- **Analitik & Grafik Interaktif:** Tren jatuh tempo & overdue, kualitas kolektibilitas (KOL 1–5), distribusi produk (KUR/KUM), serta performa follow-up per pengelola.
-- **Broadcast & Template Custom:** Mendukung placeholder dinamis (`{nama}`, `{produk}`, `{tgl}`, `{angsuran}`, `{tunggakan}`, `{hari_tunggak}`, `{kol}`, `{agen}`, `{limit}`, dll.) serta pengaturan jeda & jitter anti-spam.
-- **Multi-User (Admin Utama & Operator):** Kelola banyak akun Operator dengan batas masa aktif fleksibel (**1 hari, 2 hari, 30 hari, Custom, atau Lifetime**), pembatasan akses per pengelola, serta generator massal akun (auto-generate atau paste dari Google Form / Excel).
-- **Filter Pintar, Anti-Kirim Dobel & Export Excel:** Pencarian global lintas kolom + filter dropdown Produk/Pengelola/KOL/Tindakan, Duplicate Guard harian, kirim gambar/brosur, dan export laporan `.xlsx`.
-- **Integrasi WhatsApp Web (Baileys):** Cukup scan QR langsung dari menu **WhatsApp** di dashboard.
-- **Light Mode & Dark Mode:** Tampilan modern *Frosted Aqua-Teal Glassmorphism* dengan dukungan mode gelap.
+- **Filter Pintar & Tabel Rapi:** Pencarian global lintas kolom + filter dropdown sesuai tab (**Produk**, **Pengelola**, **KOL**, **Eligible** untuk Leads), serta kolom tabel yang proporsional.
+- **Multi-User (Admin Utama & Operator):** Buat akun Operator satuan atau massal (auto-generate / paste dari Google Form & Excel), atur masa aktif manual dalam hari (**`0` = Lifetime**), dan opsional batasi data per Pengelola.
+- **Broadcast, Template & Anti-Kirim Dobel:** Placeholder dinamis (`{nama}`, `{produk}`, `{tgl}`, `{angsuran}`, `{tunggakan}`, `{hari_tunggak}`, `{kol}`, `{agen}`, `{limit}`), kirim gambar/brosur, Duplicate Guard harian, dan export laporan ke `.xlsx`.
+- **Analitik & Grafik Interaktif:** Tren jatuh tempo & overdue, kolektibilitas (KOL 1–5), distribusi produk, dan performa per pengelola.
+- **WhatsApp Web (Baileys) + Light/Dark Mode:** Scan QR langsung dari menu **WhatsApp**.
 
 ---
 
-## Persiapan Database (Contoh File Tersedia)
+## Cara Install (1 Kali Command)
 
-Demi keamanan privasi, **database asli dan sesi WhatsApp Anda otomatis diabaikan oleh `.gitignore`** dan tidak ikut ter-upload ke GitHub.
+> Login awal setelah install: **Username:** `admin` · **Password:** `remindo123` (segera ubah di file `.env` atau environment container).
 
-Sebagai gantinya, repository ini menyediakan file contoh siap pakai:
-- [`Database/Database.example.xlsx`](Database/Database.example.xlsx)
+### 1. Linux / Armbian / Ubuntu / Debian (Otomatis Auto-Start saat Booting)
 
-### Cara Menggunakan Database Contoh / Database Anda Sendiri:
-> **Privasi Terjamin:** File `Database/Database.example.xlsx` berisi **100% data samaran (dummy)** seperti *Budi Santoso*, *Siti Aminah*, nomor `6281234560001`, dan rekening fiktif — tidak ada satu pun data nasabah asli.
+Cukup jalankan **1 perintah ini** di terminal — otomatis menginstall `git`, `curl`, `Node.js 20 LTS` (jika belum ada), clone repo, `npm install`, menyiapkan `.env` + database contoh, dan mendaftarkan service `systemd` agar otomatis hidup setiap booting:
 
-1. Salin `Database/Database.example.xlsx` menjadi `Database/Database.xlsx` (atau ganti dengan file Excel Anda sendiri yang berformat sama).
-2. Klik tombol **Load Database.xlsx** di kanan atas dashboard, atau gunakan **Upload Excel** untuk mengunggah file langsung dari browser.
-
-### Struktur Kolom Excel yang Didukung
-File Excel terdiri dari 2 sheet:
-- **Sheet `Data` (Debitur):** `acctno`, `nama`, `limit`, `bade`, `kol_Is`, `produk`, `tgl_jt_angs` (tanggal 1–31), `hr_tgg`, `angsuran`, `total_tgg`, `Saldo_AGF1`, `Kecukupan_Saldo` (`Saldo Cukup` / `Saldo Kurang`), `Easy_Coll` (`Ya` / `Tidak`), `nama_mks`, `CU_HPNO` (`628xxx` atau `08xxx`).
-- **Sheet `Leads`:** `Kode Unit`, `Nama Unit`, `Nama Debitur`, `No HP`, `Leads Group`, `Eligible_1`, `prod_1`, `Max Limit Eligible_1`, `PENGELOLA`, `Tindakan`.
-
----
-
-## Cara Install & Jalankan
-
-### Prasyarat
-- **Node.js** versi `18` atau lebih baru (untuk instalasi lokal Windows/Linux/macOS), **atau**
-- **Docker & Docker Compose** (untuk instalasi via container).
-
----
-
-### 1. Install di Windows (Local)
-
-```powershell
-# 1. Clone repository
-git clone https://github.com/<USERNAME>/<NAMA-REPO>.git
-cd <NAMA-REPO>
-
-# 2. Install dependencies
-npm install
-
-# 3. Salin file contoh database & konfigurasi (opsional)
-copy Database\Database.example.xlsx Database\Database.xlsx
-copy .env.example .env
-
-# 4. Jalankan aplikasi
-npm start
-```
-
-> **Cara cepat:** Setelah `npm install`, Anda juga bisa klik 2x file `start.bat` atau `run.bat`.
-
-Buka browser dan akses: **http://localhost:3000**
-
-#### Pengaturan Mode Otomatis atau Manual di Windows (Opsional)
-
-Di Windows, Anda bebas memilih ingin berjalan **otomatis saat booting** atau **manual**:
-- **Cara Praktis:** Klik 2x file **`setup-windows-autorun.bat`** lalu pilih:
-  - **`[1]`** Otomatis saat Windows booting (silent di background, tanpa jendela CMD)
-  - **`[2]`** Otomatis saat Windows booting (tampil jendela CMD)
-  - **`[3]`** Mode Manual saja (menghapus auto-run; jalankan `start.bat` / `run.bat` saat dibutuhkan)
-
----
-
-### 2. Install di Linux / macOS (Otomatis Berjalan saat Booting)
-
-**Cara Otomatis di Linux Server/Desktop (Auto-Start via `systemd`):**
 ```bash
-# 1. Clone repository
-git clone https://github.com/<USERNAME>/<NAMA-REPO>.git
-cd <NAMA-REPO>
-
-# 2. Jalankan installer otomatis (install npm + aktifkan auto-start saat Linux booting)
-chmod +x install-linux.sh start.sh start-cloudflare.sh
-./install-linux.sh
+curl -fsSL https://raw.githubusercontent.com/vnzzgthb/remindo-tools-leads-raportmu-sgp/main/install-linux.sh | bash
 ```
+
+Akses web: **`http://<IP-SERVER>:3000`**
 
 Perintah manajemen service Linux:
 ```bash
 sudo systemctl status remindo-tools    # cek status
-sudo systemctl restart remindo-tools   # restart setelah update / ubah .env
+sudo systemctl restart remindo-tools   # restart setelah ubah .env
 sudo journalctl -u remindo-tools -f    # lihat log realtime
 ```
 
-**Atau jalankan manual (Linux / macOS):**
-```bash
-./start.sh
-```
-
-#### Cara Mengganti File Database & Load Otomatis di Linux
-Saat pertama kali dijalankan dengan `./start.sh`, script akan otomatis menyalin `Database/Database.example.xlsx` (data samaran) menjadi `Database/Database.xlsx` jika belum ada. Untuk menggantinya dengan file database Anda sendiri:
-
-1. **Ganti file di folder `Database/`:**
-   - **Dari komputer lokal (Desktop Linux):**
-     ```bash
-     cp /path/ke/Database_Asli_Anda.xlsx /path/ke/remindo-tools/Database/Database.xlsx
-     ```
-   - **Dari Windows/Mac ke VPS Linux (via `scp`):**
-     ```bash
-     scp "C:\path\ke\Database.xlsx" user@IP-SERVER:/path/ke/remindo-tools/Database/Database.xlsx
-     ```
-   - **Atau paling mudah lewat Browser:** klik tombol **Upload Excel** di pojok kanan atas dashboard, lalu pilih file `.xlsx` Anda (data langsung tersimpan & aktif).
-
-2. **Reload Database Otomatis via Terminal Linux (tanpa buka browser):**
-   ```bash
-   # Jika tanpa Basic Auth:
-   curl -X POST http://localhost:3000/api/upload-database-auto
-
-   # Jika mengaktifkan Basic Auth (APP_USER & APP_PASS di .env):
-   curl -u admin:PasswordAnda -X POST http://localhost:3000/api/upload-database-auto
-   ```
-   *(Anda juga bisa klik tombol **Load Database.xlsx** di dashboard kapan saja setelah mengganti file di folder `Database/`.)*
-
 ---
 
-### 3. Install dengan Docker & Docker Compose (Direkomendasikan untuk Server / VPS)
+### 2. Windows (Local)
 
-```bash
-# 1. Clone repository
-git clone https://github.com/<USERNAME>/<NAMA-REPO>.git
-cd <NAMA-REPO>
+Buka **PowerShell** lalu jalankan **1 perintah ini** — otomatis menginstall `Git` & `Node.js LTS` (via `winget` jika belum ada), clone repo ke `%USERPROFILE%\remindo-tools`, `npm install`, dan menyiapkan `.env` + database contoh:
 
-# 2. Siapkan database contoh (atau letakkan Database.xlsx Anda di folder Database/)
-cp Database/Database.example.xlsx Database/Database.xlsx
-
-# 3. Build dan jalankan container di background
-docker compose up -d --build
-```
-
-Untuk melihat log container:
-```bash
-docker compose logs -f
-```
-
-Untuk menghentikan container:
-```bash
-docker compose down
-```
-
-Data tetap tersimpan aman meskipun container di-restart karena folder berikut di-mount sebagai volume persisten:
-- `./Database` → file `Database.xlsx`
-- `./auth_info_baileys` → sesi login WhatsApp
-- `./storage` → `data.json` & `send-logs.json`
-
----
-
-### 4. Menghubungkan dengan Cloudflare Tunnel (Akses Online via Domain Sendiri)
-
-> **Catatan Penting:** Aplikasi ini menggunakan **Baileys (WhatsApp Web)** yang membutuhkan koneksi WebSocket persisten & penyimpanan lokal (`auth_info_baileys/`), sehingga **tidak bisa di-deploy langsung ke Cloudflare Pages / Workers** (yang bersifat static/serverless).
-> Solusi resmi Cloudflare-nya adalah **Cloudflare Tunnel (`cloudflared`)** — server tetap berjalan di Windows/Linux/Docker Anda, lalu dipublikasikan secara aman ke `https://remindo.domainanda.com` tanpa perlu buka port router atau IP publik.
-
-#### Langkah 1 — Aktifkan Proteksi Login (Sangat Disarankan!)
-Sebelum membuka akses ke internet, aktifkan login Basic Auth di file `.env`:
-```env
-APP_USER=admin
-APP_PASS=GantiDenganPasswordKuat123!
-```
-*(Atau gunakan **Cloudflare Zero Trust → Access → Applications** untuk proteksi OTP email/Google login).*
-
-#### Langkah 2 — Buat Tunnel di Cloudflare Zero Trust
-1. Buka **Cloudflare One / Zero Trust Dashboard** → **Networks** → **Tunnels** → **Create a tunnel** → pilih **Cloudflared**.
-2. Beri nama tunnel (misal: `remindo-tools`) lalu salin **Tunnel Token** Anda.
-3. Pada tab **Public Hostname**, tambahkan rute:
-   - **Subdomain / Domain:** misal `remindo.domainanda.com`
-   - **Service Type:** `HTTP`
-   - **URL:**
-     - Jika jalankan lokal di Windows/Linux: `localhost:3000`
-     - Jika jalankan via Docker Compose di bawah: `remindo-tools:3000`
-
-#### Langkah 3 — Jalankan dengan 1 File (Otomatis Mendukung Quick Tunnel & Domain Permanen)
-
-Semua konfigurasi cukup diatur di file **`.env`**:
-```env
-PORT=3000
-APP_USER=admin
-APP_PASS=GantiDenganPasswordKuat123!
-
-# Isi token dari Cloudflare Zero Trust untuk domain permanen.
-# Biarkan kosong/berkomentar jika hanya ingin Quick Tunnel gratis (*.trycloudflare.com).
-CLOUDFLARE_TUNNEL_TOKEN=eyJhIjoi...
-```
-
-Lalu jalankan sesuai sistem Anda:
-
-- **Windows:** klik 2x file **`start-cloudflare.bat`** *(install `cloudflared` sekali saja via `winget install --id Cloudflare.cloudflared`)*.
-- **Linux / macOS:**
-  ```bash
-  chmod +x start-cloudflare.sh
-  ./start-cloudflare.sh
-  ```
-- **Docker Compose:**
-  ```bash
-  docker compose --profile cloudflare up -d --build
-  ```
-
-Endpoint pengecekan status untuk Cloudflare / monitoring tersedia di `GET /api/health`.
-
----
-
-## Cara Menghubungkan WhatsApp
-
-1. Buka **http://localhost:3000** di browser.
-2. Pilih menu **WhatsApp** di sidebar kiri.
-3. Tunggu QR Code muncul, lalu scan dari aplikasi WhatsApp di HP:
-   **WhatsApp → Perangkat Tertaut → Tautkan Perangkat**.
-4. Setelah berhasil, indikator status di kiri bawah berubah menjadi **Terhubung**.
-
----
-
-## Cara Update Aplikasi via Terminal
-
-Jika ada pembaruan fitur atau perbaikan di repository ini, Anda bisa update langsung lewat terminal. **Database asli (`Database/Database.xlsx`), riwayat (`data.json`), dan sesi WhatsApp (`auth_info_baileys/`) tetap aman dan tidak akan terhapus.**
-
-### 1. Update di Windows (PowerShell / CMD)
 ```powershell
-cd "C:\path\ke\remindo-tools"
-git pull origin main
-npm install
-npm start
+irm https://raw.githubusercontent.com/vnzzgthb/remindo-tools-leads-raportmu-sgp/main/install-windows.ps1 | iex
 ```
-*(Hentikan server lama terlebih dahulu dengan `Ctrl + C`, atau jalankan ulang `run.bat`.)*
 
-### 2. Update di Linux / macOS
+Setelah selesai, jalankan aplikasi:
+```powershell
+cd "$HOME\remindo-tools"
+.\start.bat
+```
+Akses web: **`http://localhost:3000`**
+
+> **Opsi Auto-Start di Windows (Opsional):** Klik 2x **`setup-windows-autorun.bat`** untuk memilih mode otomatis saat Windows booting (silent / tampil CMD) atau mode manual saja.
+
+---
+
+### 3. Docker & Docker Compose
+
+Jalankan **1 perintah ini** di Linux / macOS / Windows (yang sudah terinstall Docker):
+
 ```bash
-cd /path/ke/remindo-tools
-git pull origin main
-npm install
-
-# Jika menggunakan PM2:
-pm2 restart remindo-tools
-
-# Jika dijalankan manual:
-./start.sh
+git clone https://github.com/vnzzgthb/remindo-tools-leads-raportmu-sgp.git remindo-tools && cd remindo-tools && docker compose up -d --build
 ```
 
-### 3. Update di Docker Compose
+Akses web: **`http://<IP-SERVER>:3000`**
+
+Volume persisten (data aman saat restart/update):
+- `./Database` → file `Database.xlsx` *(otomatis diisi contoh saat pertama kali jalan jika kosong)*
+- `./auth_info_baileys` → sesi login WhatsApp
+- `./storage` → `data.json`, `users.json`, `send-logs.json`
+
+---
+
+### 4. CasaOS (Dengan Logo App & Direct Launch ke Port 3000)
+
+`docker-compose.yml` sudah dilengkapi metadata **`x-casaos`** (logo Remindo, `port_map: "3000"`, `scheme: http`, `index: /`, dan `healthcheck`) serta server Express langsung aktif tanpa menunggu koneksi WhatsApp agar tidak muncul error *"aplikasi tidak tersedia"*.
+
+**Langkah 1 — Build image lokal di terminal CasaOS (1 perintah):**
 ```bash
-cd /path/ke/remindo-tools
-git pull origin main
-docker compose up -d --build
-
-# Atau jika menggunakan Cloudflare Tunnel:
-docker compose --profile cloudflare up -d --build
+git clone https://github.com/vnzzgthb/remindo-tools-leads-raportmu-sgp.git /DATA/AppData/remindo-tools && cd /DATA/AppData/remindo-tools && docker build -t remindo-tools:latest .
 ```
+
+**Langkah 2 — Import ke CasaOS App Store:**
+1. Buka Dashboard CasaOS → klik **App Store** → **Custom Install** → klik ikon **Import** (kanan atas).
+2. Pilih / paste isi file [`docker-compose.yml`](docker-compose.yml) (hapus baris `build: .` jika CasaOS meminta hanya `image: remindo-tools:latest`, dan pastikan volume mengarah ke `/DATA/AppData/remindo-tools/...`).
+3. Atur `APP_USER` & `APP_PASS` sesuai keinginan, lalu klik **Install**.
+4. Ikon **Remindo Tools** beserta logonya akan muncul di beranda CasaOS dan langsung membuka `http://<IP-CASAOS>:3000` saat diklik.
+
+> **Alternatif lebih cepat di CasaOS (via Terminal saja):** Jalankan `cd /DATA/AppData/remindo-tools && docker compose up -d --build` — container akan langsung jalan dan otomatis terdeteksi di dashboard CasaOS.
+
+---
+
+## Cara Update Aplikasi
+
+**Database asli (`Database/Database.xlsx`), akun operator (`users.json`), riwayat (`data.json`), dan sesi WhatsApp (`auth_info_baileys/`) tetap aman dan tidak terhapus saat update.**
+
+### Linux / Armbian (`systemd`)
+```bash
+cd ~/remindo-tools && git pull origin main && npm install --omit=dev && sudo systemctl restart remindo-tools
+```
+
+### Windows (PowerShell)
+```powershell
+cd "$HOME\remindo-tools"; git pull origin main; npm install --omit=dev
+```
+*(Tutup jendela `start.bat` lama lalu jalankan ulang `.\start.bat`.)*
+
+### Docker Compose / CasaOS
+```bash
+cd /DATA/AppData/remindo-tools && git pull origin main && docker compose up -d --build
+```
+*(Ganti `/DATA/AppData/remindo-tools` dengan folder tempat Anda clone repo jika berbeda.)*
+
+---
+
+## Cara Uninstall
+
+### Linux / Armbian
+```bash
+# Hentikan & hapus service systemd saja (folder & Database.xlsx tetap aman):
+bash ~/remindo-tools/uninstall-linux.sh
+
+# Atau hapus total beserta seluruh folder & datanya:
+bash ~/remindo-tools/uninstall-linux.sh --purge
+```
+
+### Windows (PowerShell)
+```powershell
+# Hentikan proses & hapus auto-start saja (folder & Database.xlsx tetap aman):
+powershell -ExecutionPolicy Bypass -File "$HOME\remindo-tools\uninstall-windows.ps1"
+
+# Atau hapus total beserta seluruh folder & datanya:
+powershell -ExecutionPolicy Bypass -File "$HOME\remindo-tools\uninstall-windows.ps1" -Purge
+```
+
+### Docker Compose / CasaOS
+```bash
+# Hentikan & hapus container + image (folder Database tetap aman):
+cd /DATA/AppData/remindo-tools && docker compose down --rmi local
+
+# Opsional: hapus seluruh folder & datanya:
+rm -rf /DATA/AppData/remindo-tools
+```
+*(Di CasaOS UI, Anda juga bisa klik titik tiga pada ikon **Remindo Tools** → **Uninstall**.)*
+
+---
+
+## Persiapan & Format Database
+
+Demi privasi, **database asli, akun operator, dan sesi WhatsApp otomatis diabaikan oleh `.gitignore`**. Repository hanya menyertakan [`Database/Database.example.xlsx`](Database/Database.example.xlsx) berisi **100% data dummy**.
+
+### Cara Mengganti Database
+- **Lewat Browser (Paling Mudah):** Login sebagai Admin → klik **Upload Excel** di kanan atas → pilih file `.xlsx` Anda.
+- **Lewat Folder:** Salin file Excel Anda ke `Database/Database.xlsx`, lalu klik **Load Database.xlsx** di dashboard (atau via terminal: `curl -u admin:PasswordAnda -X POST http://localhost:3000/api/upload-database-auto`).
+
+### Struktur Kolom Excel
+- **Sheet `Data` (Debitur):** `acctno`, `nama`, `limit`, `bade`, `kol_Is`, `produk`, `tgl_jt_angs` (1–31), `hr_tgg`, `angsuran`, `total_tgg`, `Saldo_AGF1`, `Kecukupan_Saldo` (`Saldo Cukup` / `Saldo Kurang`), `Easy_Coll` (`Ya` / `Tidak`), `nama_mks`, `CU_HPNO` (`628xxx` / `08xxx`).
+- **Sheet `Leads`:** `Kode Unit`, `Nama Unit`, `Nama Debitur`, `No HP`, `Leads Group`, `Eligible_1`, `prod_1`, `Max Limit Eligible_1`, `PENGELOLA`, `Tindakan`.
+
+---
+
+## Menghubungkan dengan Cloudflare Tunnel (Domain Sendiri)
+
+1. Buat Tunnel di **Cloudflare Zero Trust → Networks → Tunnels → Create a tunnel (Cloudflared)**, lalu salin **Tunnel Token**.
+2. Pada tab **Public Hostname**, tambahkan rute domain Anda ke:
+   - **Windows / Linux lokal:** `HTTP` → `localhost:3000`
+   - **Docker Compose:** `HTTP` → `remindo-tools:3000`
+3. Isi `CLOUDFLARE_TUNNEL_TOKEN=...` di file `.env`:
+   - **Linux:** jalankan ulang `bash ~/remindo-tools/install-linux.sh` agar `remindo-cloudflared.service` ikut auto-start saat booting.
+   - **Windows:** klik 2x `start-cloudflare.bat`.
+   - **Docker:** `docker compose --profile cloudflare up -d --build`.
 
 ---
 
@@ -264,18 +184,19 @@ docker compose --profile cloudflare up -d --build
 | Variabel | Default | Keterangan |
 |----------|---------|------------|
 | `PORT` | `3000` | Port HTTP server |
-| `HOST` | `0.0.0.0` | Interface bind (`127.0.0.1` untuk khusus perangkat lokal) |
-| `TZ` | `Asia/Jakarta` | Zona waktu untuk jadwal jatuh tempo & cron |
-| `DATA_DIR` | *(folder root)* | Folder penyimpanan `data.json` & `send-logs.json` (otomatis `/app/storage` di Docker) |
-| `AUTH_ENABLED` | `true` | Aktifkan halaman login (`false` untuk menonaktifkan login) |
-| `APP_USER` | `admin` | Username halaman login Remindo Tools |
-| `APP_PASS` | `remindo123` | Password halaman login Remindo Tools (**segera ganti di `.env`**) |
-| `CLOUDFLARE_TUNNEL_TOKEN` | *(kosong)* | Token Cloudflare Tunnel untuk `docker compose --profile cloudflare` |
+| `HOST` | `0.0.0.0` | Interface bind (`127.0.0.1` untuk lokal saja) |
+| `TZ` | `Asia/Jakarta` | Zona waktu jadwal jatuh tempo & cron |
+| `DATA_DIR` | *(folder root)* | Folder `data.json`, `users.json`, `send-logs.json` (`/app/storage` di Docker) |
+| `AUTH_ENABLED` | `true` | Aktifkan halaman login (`false` untuk menonaktifkan) |
+| `APP_USER` | `admin` | Username Admin Utama |
+| `APP_PASS` | `remindo123` | Password Admin Utama (**segera ganti!**) |
+| `SESSION_TTL_MINUTES` | `30` | Durasi sesi login sebelum otomatis meminta login ulang |
+| `CLOUDFLARE_TUNNEL_TOKEN` | *(kosong)* | Token Cloudflare Tunnel (opsional) |
 
 ---
 
 ## Troubleshooting
 
-- **Port 3000 sudah dipakai:** Ubah `PORT=3001` di file `.env` (atau `docker-compose.yml`), lalu restart aplikasi.
-- **QR Code tidak muncul / WhatsApp gagal terhubung:** Buka menu **WhatsApp** → klik **Reset / QR Baru**, atau hapus folder `auth_info_baileys` lalu restart server.
-- **Data kosong saat pertama kali buka:** Pastikan file `Database/Database.xlsx` sudah ada (salin dari `Database/Database.example.xlsx`), lalu klik tombol **Load Database.xlsx** di pojok kanan atas.
+- **Docker / CasaOS "Aplikasi tidak tersedia":** Pastikan container berstatus `healthy` (`docker ps`). Cek log dengan `docker logs remindo-tools`. Jika port `3000` bentrok, ubah `"3000:3000"` di `docker-compose.yml` menjadi `"3001:3000"` dan ubah `port_map: "3001"`.
+- **QR Code tidak muncul / WA gagal terhubung:** Buka menu **WhatsApp** → klik **Reset / QR Baru**, atau hapus isi folder `auth_info_baileys` lalu restart.
+- **Data kosong saat pertama kali buka:** Klik tombol **Load Database.xlsx** di kanan atas (atau upload file `.xlsx` Anda via **Upload Excel**).

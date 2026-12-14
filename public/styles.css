@@ -1094,31 +1094,6 @@ body.role-operator .admin-only{display:none!important}
 }
 
 /* OPERATOR MANAGEMENT & BULK GENERATOR */
-.dur-presets{
-  display:flex;
-  gap:6px;
-  flex-wrap:wrap;
-  margin-bottom:8px;
-}
-.dur-btn{
-  padding:6px 12px;
-  border-radius:9999px;
-  border:1px solid var(--border);
-  background:var(--surface2);
-  color:var(--text2);
-  font-size:12px;
-  font-weight:600;
-  cursor:pointer;
-  font-family:inherit;
-  transition:all .15s ease;
-}
-.dur-btn:hover{background:var(--surface-hover);color:var(--text)}
-.dur-btn.active{
-  background:var(--primary-grad);
-  color:#fff;
-  border-color:transparent;
-  box-shadow:var(--shadow-sm);
-}
 .seg-switch{
   display:inline-flex;
   background:var(--surface2);
