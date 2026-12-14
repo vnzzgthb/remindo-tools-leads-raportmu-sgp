@@ -1,8 +1,19 @@
 const { join } = require('path');
-const { rmSync, existsSync } = require('fs');
+const { rmSync, existsSync, readdirSync, mkdirSync } = require('fs');
 const pino = require('pino');
 
 const AUTH_DIR = join(__dirname, 'auth_info_baileys');
+
+function clearAuthDir() {
+  if (!existsSync(AUTH_DIR)) {
+    mkdirSync(AUTH_DIR, { recursive: true });
+    return;
+  }
+  // Remove contents inside AUTH_DIR (never rmdir AUTH_DIR itself — avoids EBUSY on Docker bind mounts)
+  for (const entry of readdirSync(AUTH_DIR)) {
+    rmSync(join(AUTH_DIR, entry), { recursive: true, force: true });
+  }
+}
 
 let sock = null;
 let qrCode = null;
@@ -29,6 +40,7 @@ async function initWhatsApp() {
     // Dynamic import untuk Baileys ES module
     const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, Browsers } = await import('baileys');
     
+    if (!existsSync(AUTH_DIR)) mkdirSync(AUTH_DIR, { recursive: true });
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
     const { version, isLatest } = await fetchLatestBaileysVersion();
 
@@ -75,7 +87,7 @@ async function initWhatsApp() {
         } else {
           console.log('❌ Logged out. Clearing auth & regenerating QR...');
           try {
-            if (existsSync(AUTH_DIR)) rmSync(AUTH_DIR, { recursive: true, force: true });
+            clearAuthDir();
           } catch (e) {
             console.error('Error clearing auth:', e.message);
           }
@@ -112,9 +124,7 @@ async function resetWhatsApp() {
     }
     qrCode = null;
     connectionStatus = 'disconnected';
-    if (existsSync(AUTH_DIR)) {
-      rmSync(AUTH_DIR, { recursive: true, force: true });
-    }
+    clearAuthDir();
     console.log('✅ WhatsApp session cleared. Reinitializing...');
     await initWhatsApp();
     return true;

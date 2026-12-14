@@ -181,9 +181,19 @@ const followUpLogs = [];
 // WhatsApp service
 const waService = require('./wa-service.cjs');
 
-// Initialize Express middleware (Cloudflare & Reverse Proxy ready)
+// Initialize Express middleware (Cloudflare, Docker & Reverse Proxy ready)
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use(cors());
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
+if (process.env.CORS_ORIGIN) {
+  app.use(cors({ origin: process.env.CORS_ORIGIN.split(',').map(s => s.trim()), credentials: true }));
+}
 app.use(express.json({ limit: '10mb' }));
 app.use(fileUpload({ limits: { fileSize: 15 * 1024 * 1024 }, abortOnLimit: true }));
 
@@ -451,6 +461,9 @@ app.post('/api/auth/login', (req, res) => {
   }
 
   const nextCount = (rec && now < rec.resetAt ? rec.count : 0) + 1;
+  if (loginAttempts.size > 1000) {
+    for (const [k, v] of loginAttempts) if (now >= v.resetAt) loginAttempts.delete(k);
+  }
   loginAttempts.set(ip, { count: nextCount, resetAt: now + 5 * 60 * 1000 });
   return res.status(401).json({ error: 'Username atau password salah' });
 });
@@ -1018,6 +1031,11 @@ const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 app.listen(PORT, HOST, () => {
   console.log(`Server running at http://${HOST}:${PORT}`);
+  if (!AUTH_ENABLED) {
+    console.warn('⚠️  [SECURITY] AUTH_ENABLED=false! Jangan ekspos ke internet publik tanpa proteksi login.');
+  } else if (APP_PASS === 'remindo123') {
+    console.warn('⚠️  [SECURITY] Password admin masih default (remindo123). Segera ubah APP_PASS di .env sebelum online!');
+  }
 });
 
 // Initialize WhatsApp in background so HTTP server & healthcheck are ready immediately
@@ -1591,23 +1609,6 @@ app.get('/api/database', (req, res) => {
   }
 });
 
-// Get bot account info
-app.get('/api/bot-info', (req, res) => {
-  try {
-    const myNumber = waService.getMyNumber();
-    const status = waService.getConnectionStatus();
-    const isConnected = waService.isConnected();
-    res.json({
-      botNumber: myNumber || 'Belum login',
-      status,
-      isConnected,
-      timestamp: new Date().toISOString()
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
 // Reset WhatsApp connection
 app.post('/api/reset-whatsapp', requireAdmin, async (req, res) => {
   try {
@@ -1618,12 +1619,11 @@ app.post('/api/reset-whatsapp', requireAdmin, async (req, res) => {
   }
 });
 
-// Get current database stats
+// Get current database stats (scoped for operator)
 app.get('/api/database-stats', (req, res) => {
   try {
     const dataStore = loadData();
-    const debitur = dataStore.debitur || [];
-    const leads = dataStore.leads || [];
+    const { debitur, leads } = scopeDataForUser(dataStore, req.authUser);
     
     const overdue = debitur.filter(d => parseInt(d.hr_tgg) > 0).length;
     const sulit = debitur.filter(d => d.Kecukupan_Saldo === 'Saldo Kurang').length;
