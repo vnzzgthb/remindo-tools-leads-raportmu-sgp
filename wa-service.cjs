@@ -3,7 +3,7 @@ const { rmSync, existsSync, readdirSync, mkdirSync } = require('fs');
 const pino = require('pino');
 
 const AUTH_BASE_DIR = join(__dirname, 'auth_info_baileys');
-const logger = pino({ level: 'silent' });
+const logger = pino({ level: 'warn' });
 
 // Per-user isolated WhatsApp sessions: sessionKey -> state
 const sessions = new Map();
@@ -68,7 +68,14 @@ async function initWhatsApp(sessionKey = 'admin') {
 
   try {
     console.log(`🔄 [${st.key}] Initializing WhatsApp connection...`);
-    const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, DisconnectReason, Browsers } = await import('baileys');
+    const {
+      default: makeWASocket,
+      useMultiFileAuthState,
+      makeCacheableSignalKeyStore,
+      fetchLatestBaileysVersion,
+      DisconnectReason,
+      Browsers
+    } = await import('baileys');
 
     const dir = getSessionDir(st.key);
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
@@ -78,7 +85,10 @@ async function initWhatsApp(sessionKey = 'admin') {
     const sock = makeWASocket({
       version,
       logger,
-      auth: state,
+      auth: {
+        creds: state.creds,
+        keys: makeCacheableSignalKeyStore ? makeCacheableSignalKeyStore(state.keys, logger) : state.keys
+      },
       browser: Browsers.ubuntu('Chrome'),
       syncFullHistory: false,
       markOnlineOnConnect: true,
@@ -254,8 +264,20 @@ async function sendMessage(sessionKey = 'admin', phone, message, media = null, p
     try {
       result = await st.sock.sendMessage(jid, payload);
     } catch (sendErr) {
-      if (jid !== fallbackJid && /bad request/i.test(sendErr.message || '')) {
-        result = await st.sock.sendMessage(fallbackJid, payload);
+      if (/bad[- ]request/i.test(sendErr?.message || '')) {
+        // Fallback 1: try LID mapping (Baileys v7) if available
+        let altJid = null;
+        try {
+          altJid = await st.sock.signalRepository?.lidMapping?.getLIDForPN?.(jid);
+        } catch (_) {}
+        if (altJid && altJid !== jid) {
+          console.warn(`⚠️ [${key}] Retrying sendMessage with LID: ${altJid}`);
+          result = await st.sock.sendMessage(altJid, payload);
+        } else if (jid !== fallbackJid) {
+          result = await st.sock.sendMessage(fallbackJid, payload);
+        } else {
+          throw sendErr;
+        }
       } else {
         throw sendErr;
       }
@@ -264,7 +286,11 @@ async function sendMessage(sessionKey = 'admin', phone, message, media = null, p
     return { success: true, jid, messageId: result.key.id, myNumber: myNum };
   } catch (err) {
     const detail = err?.message || err?.output?.payload?.message || String(err);
-    console.error(`❌ [${key}] Failed to send message to ${phone}:`, detail, err?.output?.statusCode || '', err?.data || '');
+    console.error(`❌ [${key}] Failed to send message to ${phone}:`, detail, {
+      statusCode: err?.output?.statusCode,
+      data: err?.data,
+      stack: err?.stack?.split('\n').slice(0, 4).join(' | ')
+    });
     throw new Error(String(detail));
   }
 }
