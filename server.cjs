@@ -1503,7 +1503,7 @@ app.post('/api/send-message-direct', async (req, res) => {
           errorMsg = checkResult.reason || 'Nomor tidak terdaftar di WhatsApp';
           addLog(`⏭️ SKIP: Nomor tidak aktif`, 'warning', `${name} (${phone}) - ${errorMsg}`);
         } else {
-          const result = await waService.sendMessage(sk, phone, message || '', media);
+          const result = await waService.sendMessage(sk, phone, message || '', media, checkResult);
           success = result.success;
           status = success ? 'sent' : 'failed';
           errorMsg = result.error || '';

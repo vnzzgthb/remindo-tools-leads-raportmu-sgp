@@ -82,7 +82,7 @@ async function initWhatsApp(sessionKey = 'admin') {
       browser: Browsers.ubuntu('Chrome'),
       syncFullHistory: false,
       markOnlineOnConnect: true,
-      generateHighQualityLinkPreview: true
+      generateHighQualityLinkPreview: false
     });
     st.sock = sock;
 
@@ -205,18 +205,22 @@ async function checkNumberActive(sessionKey = 'admin', phone) {
   if (!clean || clean.length < 9) {
     return { exists: false, clean, reason: 'Nomor HP kosong atau tidak valid' };
   }
+  const jidQuery = `${clean}@s.whatsapp.net`;
   try {
-    const results = await st.sock.onWhatsApp(clean);
+    const results = await st.sock.onWhatsApp(jidQuery);
     if (results && results[0] && results[0].exists) {
-      return { exists: true, clean, jid: results[0].jid };
+      const rawJid = results[0].jid || jidQuery;
+      const safeJid = rawJid.endsWith('@s.whatsapp.net') ? rawJid.replace(/:\d+@/, '@') : jidQuery;
+      return { exists: true, clean, jid: safeJid };
     }
     return { exists: false, clean, reason: 'Nomor tidak aktif / tidak terdaftar di WhatsApp' };
   } catch (err) {
-    return { exists: false, clean, reason: err.message };
+    console.warn(`⚠️ [${safeKey(sessionKey)}] onWhatsApp fallback (${clean}):`, err.message);
+    return { exists: true, clean, jid: jidQuery, unverified: true };
   }
 }
 
-async function sendMessage(sessionKey = 'admin', phone, message, media = null) {
+async function sendMessage(sessionKey = 'admin', phone, message, media = null, prechecked = null) {
   const key = safeKey(sessionKey);
   const st = sessions.get(key);
   if (!st || !st.sock || st.connectionStatus !== 'connected') {
@@ -224,7 +228,7 @@ async function sendMessage(sessionKey = 'admin', phone, message, media = null) {
   }
 
   try {
-    const check = await checkNumberActive(key, phone);
+    const check = prechecked || await checkNumberActive(key, phone);
     if (!check.exists) {
       console.log(`⏭️ [${key}] Skip ${phone}: ${check.reason}`);
       return {
@@ -236,19 +240,32 @@ async function sendMessage(sessionKey = 'admin', phone, message, media = null) {
     }
 
     const myNum = st.sock.user?.id?.split(':')[0] || 'unknown';
-    const jid = check.jid || `${check.clean}@s.whatsapp.net`;
+    const fallbackJid = `${check.clean}@s.whatsapp.net`;
+    const jid = (check.jid && check.jid.endsWith('@s.whatsapp.net')) ? check.jid.replace(/:\d+@/, '@') : fallbackJid;
+    const textMsg = String(message || '');
 
     console.log(`📱 [${key}:${myNum}] 📤 Sending${media?.buffer ? ' image' : ''} to: ${jid}`);
 
     const payload = media && media.buffer
-      ? { image: media.buffer, mimetype: media.mimetype || 'image/jpeg', caption: message || '' }
-      : { text: message };
-    const result = await st.sock.sendMessage(jid, payload);
+      ? { image: media.buffer, mimetype: media.mimetype || 'image/jpeg', caption: textMsg }
+      : { text: textMsg };
+
+    let result;
+    try {
+      result = await st.sock.sendMessage(jid, payload);
+    } catch (sendErr) {
+      if (jid !== fallbackJid && /bad request/i.test(sendErr.message || '')) {
+        result = await st.sock.sendMessage(fallbackJid, payload);
+      } else {
+        throw sendErr;
+      }
+    }
 
     return { success: true, jid, messageId: result.key.id, myNumber: myNum };
   } catch (err) {
-    console.error(`❌ [${key}] Failed to send message to ${phone}:`, err.message || String(err));
-    throw err;
+    const detail = err?.output?.payload?.message || err?.data || err?.message || String(err);
+    console.error(`❌ [${key}] Failed to send message to ${phone}:`, detail);
+    throw new Error(String(detail));
   }
 }
 
