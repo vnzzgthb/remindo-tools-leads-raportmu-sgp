@@ -4,6 +4,7 @@ node_modules
 auth_info_baileys
 Database/Database.xlsx
 data.json
+data_*.json
 send-logs.json
 users.json
 device-locks.json

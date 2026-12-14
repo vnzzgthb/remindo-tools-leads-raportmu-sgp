@@ -145,6 +145,36 @@ function saveData(data) {
   writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
 }
 
+function getDataFileForUser(authUser) {
+  if (!authUser || authUser.role === 'admin') return DATA_FILE;
+  return join(DATA_DIR, `data_${getSessionKey(authUser)}.json`);
+}
+
+function loadUserData(authUser) {
+  const file = getDataFileForUser(authUser);
+  if (file === DATA_FILE) return loadData();
+  if (existsSync(file)) {
+    try {
+      return JSON.parse(readFileSync(file, 'utf8'));
+    } catch (_) {}
+  }
+  return { debitur: [], leads: [], messages: [] };
+}
+
+function saveUserData(authUser, data) {
+  const file = getDataFileForUser(authUser);
+  if (file === DATA_FILE) return saveData(data);
+  writeFileSync(file, JSON.stringify(data, null, 2));
+}
+
+function clearOperatorDatabase(authUser) {
+  if (!authUser || authUser.role !== 'operator') return;
+  const cur = loadUserData(authUser);
+  cur.debitur = [];
+  cur.leads = [];
+  saveUserData(authUser, cur);
+}
+
 function loadLogs() {
   if (existsSync(LOGS_FILE)) {
     return JSON.parse(readFileSync(LOGS_FILE, 'utf8'));
@@ -493,6 +523,7 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(403).json({ error: 'Masa aktif akun operator sudah berakhir. Hubungi Admin untuk perpanjangan.' });
     }
     const opProfile = { id: op.id, username: op.username, name: op.name, role: 'operator', pengelola: op.pengelola || '', expiresAt: op.expiresAt || null };
+    clearOperatorDatabase(opProfile);
     const deviceChanged = await finalizeLogin(opProfile);
     return res.json({ success: true, user: op.username, role: 'operator', name: op.name, expiresAt: op.expiresAt || null, deviceChanged });
   }
@@ -699,6 +730,8 @@ app.delete('/api/users/:id', requireAdmin, async (req, res) => {
     saveUsers(next);
     const sk = `op_${String(req.params.id).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
     await waService.disconnectAndClearSession(sk).catch(() => {});
+    const opDataFile = join(DATA_DIR, `data_${sk}.json`);
+    if (existsSync(opDataFile)) { try { require('fs').unlinkSync(opDataFile); } catch (_) {} }
     const locks = loadDeviceLocks();
     if (locks[sk]) { delete locks[sk]; saveDeviceLocks(locks); }
     res.json({ success: true });
@@ -707,14 +740,14 @@ app.delete('/api/users/:id', requireAdmin, async (req, res) => {
   }
 });
 
-// Clear / empty database (debitur & leads only; keeps templates, settings & logs)
-app.post('/api/clear-database', requireAdmin, (req, res) => {
+// Clear / empty database (isolated per account: admin clears main DB, operator clears only own DB)
+app.post('/api/clear-database', (req, res) => {
   try {
-    const data = loadData();
+    const data = loadUserData(req.authUser);
     data.debitur = [];
     data.leads = [];
-    saveData(data);
-    addLog('Database dikosongkan (Debitur & Leads)', 'warning');
+    saveUserData(req.authUser, data);
+    addLog(`Database dikosongkan (${req.authUser?.username || 'admin'})`, 'warning');
     res.json({ success: true, message: 'Database berhasil dikosongkan' });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -956,13 +989,10 @@ app.post('/api/send-bulk', async (req, res) => {
   }
 });
 
-// Get messages (scoped for operator, full for admin)
+// Get messages (isolated per account)
 app.get('/api/messages', (req, res) => {
-  const data = loadData();
-  let msgs = data.messages || [];
-  if (req.authUser && req.authUser.role === 'operator') {
-    msgs = msgs.filter(m => !m.sentBy || m.sentBy === req.authUser.username);
-  }
+  const data = loadUserData(req.authUser);
+  const msgs = data.messages || [];
   res.json(msgs.slice(-100));
 });
 
@@ -1178,8 +1208,8 @@ app.post('/api/upload-database-auto', requireAdmin, (req, res) => {
   }
 });
 
-// Manual upload Excel
-app.post('/api/upload-excel-manual', requireAdmin, (req, res) => {
+// Manual upload Excel (isolated per account: admin updates main DB, operator updates only own DB)
+app.post('/api/upload-excel-manual', (req, res) => {
   try {
     if (!req.files || !req.files.file) {
       return res.status(400).json({ error: 'No file uploaded' });
@@ -1212,10 +1242,10 @@ app.post('/api/upload-excel-manual', requireAdmin, (req, res) => {
       'Max Limit Eligible_1': parseInt(l['Max Limit Eligible_1'] || 0) || 0
     }));
     
-    const dataStore = loadData();
+    const dataStore = loadUserData(req.authUser);
     dataStore.debitur = debitur;
     dataStore.leads = enrichedLeads;
-    saveData(dataStore);
+    saveUserData(req.authUser, dataStore);
     
     res.json({
       success: true,
@@ -1455,7 +1485,7 @@ app.post('/api/send-message-direct', async (req, res) => {
     const curSettings = loadSettings();
     const guardOn = curSettings.duplicateGuard !== false && !allowDuplicate;
     if (guardOn && cleanPhone) {
-      const dataCheck = loadData();
+      const dataCheck = loadUserData(req.authUser);
       const todayKey = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
       const alreadySent = (dataCheck.messages || []).some(m =>
         m.status === 'sent' &&
@@ -1525,8 +1555,8 @@ app.post('/api/send-message-direct', async (req, res) => {
       addLog(`❌ WhatsApp tidak terhubung`, 'warning', 'Status: ' + waService.getConnectionStatus(sk));
     }
     
-    // Log message
-    const dataStore = loadData();
+    // Log message (isolated per account)
+    const dataStore = loadUserData(req.authUser);
     dataStore.messages = dataStore.messages || [];
     const loggedMsg = media ? `[Gambar: ${media.filename}]${message ? '\n' + message : ''}` : message;
     dataStore.messages.push({
@@ -1546,7 +1576,7 @@ app.post('/api/send-message-direct', async (req, res) => {
       dataStore.messages = dataStore.messages.slice(-500);
     }
     
-    saveData(dataStore);
+    saveUserData(req.authUser, dataStore);
     
     res.json({ success, status, phone: cleanPhone || phone, error: errorMsg, notRegistered });
   } catch (err) {
@@ -1559,7 +1589,7 @@ app.post('/api/send-message-direct', async (req, res) => {
 app.get('/api/export-excel', (req, res) => {
   try {
     const tab = String(req.query.tab || 'all').toLowerCase();
-    const dataStore = loadData();
+    const dataStore = loadUserData(req.authUser);
     const scoped = scopeDataForUser(dataStore, req.authUser);
     const debitur = scoped.debitur;
     const leads = scoped.leads;
@@ -1650,10 +1680,10 @@ app.get('/api/export-excel', (req, res) => {
   }
 });
 
-// Get stored debitur + leads
+// Get stored debitur + leads (isolated per account)
 app.get('/api/database', (req, res) => {
   try {
-    const dataStore = loadData();
+    const dataStore = loadUserData(req.authUser);
     const scoped = scopeDataForUser(dataStore, req.authUser);
     res.json({
       debitur: scoped.debitur,
@@ -1675,10 +1705,10 @@ app.post('/api/reset-whatsapp', async (req, res) => {
   }
 });
 
-// Get current database stats (scoped for operator)
+// Get current database stats (isolated per account)
 app.get('/api/database-stats', (req, res) => {
   try {
-    const dataStore = loadData();
+    const dataStore = loadUserData(req.authUser);
     const { debitur, leads } = scopeDataForUser(dataStore, req.authUser);
     
     const overdue = debitur.filter(d => parseInt(d.hr_tgg) > 0).length;

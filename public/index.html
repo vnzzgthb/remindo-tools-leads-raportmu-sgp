@@ -72,8 +72,8 @@
       </div>
       <div class="hdr-actions">
         <button class="btn btn-soft btn-sm admin-only" onclick="loadDbAuto()"><i class="fas fa-bolt"></i> <span>Load Database.xlsx</span></button>
-        <button class="btn btn-ghost btn-sm admin-only" onclick="document.getElementById('fileExcel').click()"><i class="fas fa-upload"></i> <span>Upload Excel</span></button>
-        <button class="btn btn-ghost btn-sm admin-only" onclick="clearDatabase()" title="Kosongkan Data"><i class="fas fa-trash-can" style="color:var(--red)"></i> <span>Kosongkan Data</span></button>
+        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('fileExcel').click()"><i class="fas fa-upload"></i> <span>Upload Excel</span></button>
+        <button class="btn btn-ghost btn-sm" onclick="clearDatabase()" title="Kosongkan Data"><i class="fas fa-trash-can" style="color:var(--red)"></i> <span>Kosongkan Data</span></button>
         <input type="file" id="fileExcel" accept=".xlsx,.xls" style="display:none" onchange="uploadExcel(this)">
         <button class="theme-toggle" onclick="toggleTheme()" title="Ganti tema"><i class="fas fa-moon" id="themeIcon"></i></button>
         <button class="theme-toggle" id="btnLogout" onclick="doLogout()" title="Keluar / Logout" aria-label="Keluar" style="display:none"><i class="fas fa-right-from-bracket"></i></button>

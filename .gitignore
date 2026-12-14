@@ -8,6 +8,7 @@ node_modules/
 Database/*
 !Database/Database.example.xlsx
 data.json
+data_*.json
 send-logs.json
 users.json
 device-locks.json
