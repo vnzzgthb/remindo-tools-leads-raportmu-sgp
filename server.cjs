@@ -213,7 +213,6 @@ const SESSION_TTL_MIN = Math.max(1, parseInt(process.env.SESSION_TTL_MINUTES || 
 const SESSION_TTL_MS = SESSION_TTL_MIN * 60 * 1000;
 const SESSION_SECRET = (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
 const COOKIE_NAME = 'remindo_session';
-const loginAttempts = new Map(); // ip -> { count, resetAt }
 
 function safeEq(a, b) {
   const ba = Buffer.from(String(a || ''));
@@ -413,14 +412,6 @@ app.get('/api/auth/status', (req, res) => {
 
 app.post('/api/auth/login', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const ip = req.headers['cf-connecting-ip'] || req.ip || 'unknown';
-  const now = Date.now();
-  const rec = loginAttempts.get(ip);
-  if (rec && now < rec.resetAt && rec.count >= 5) {
-    const waitSec = Math.ceil((rec.resetAt - now) / 1000);
-    return res.status(429).json({ error: `Terlalu banyak percobaan gagal. Coba lagi dalam ${waitSec} detik.` });
-  }
-  if (rec && now >= rec.resetAt) loginAttempts.delete(ip);
 
   const { username, password } = req.body || {};
   const uname = String(username || '').trim();
@@ -440,7 +431,6 @@ app.post('/api/auth/login', (req, res) => {
   };
 
   if (safeEq(uname, APP_USER) && safeEq(pass, APP_PASS)) {
-    loginAttempts.delete(ip);
     const admin = adminProfile();
     setSessionCookie(admin);
     return res.json({ success: true, user: admin.username, role: 'admin', name: admin.name, expiresAt: null });
@@ -454,17 +444,11 @@ app.post('/api/auth/login', (req, res) => {
     if (isUserExpired(op)) {
       return res.status(403).json({ error: 'Masa aktif akun operator sudah berakhir. Hubungi Admin untuk perpanjangan.' });
     }
-    loginAttempts.delete(ip);
     const opProfile = { id: op.id, username: op.username, name: op.name, role: 'operator', pengelola: op.pengelola || '', expiresAt: op.expiresAt || null };
     setSessionCookie(opProfile);
     return res.json({ success: true, user: op.username, role: 'operator', name: op.name, expiresAt: op.expiresAt || null });
   }
 
-  const nextCount = (rec && now < rec.resetAt ? rec.count : 0) + 1;
-  if (loginAttempts.size > 1000) {
-    for (const [k, v] of loginAttempts) if (now >= v.resetAt) loginAttempts.delete(k);
-  }
-  loginAttempts.set(ip, { count: nextCount, resetAt: now + 5 * 60 * 1000 });
   return res.status(401).json({ error: 'Username atau password salah' });
 });
 
