@@ -8,6 +8,7 @@ data_*.json
 send-logs.json
 users.json
 device-locks.json
+.session_secret
 storage
 backups
 public/backup

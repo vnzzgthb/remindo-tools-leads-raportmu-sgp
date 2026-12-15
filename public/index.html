@@ -48,7 +48,7 @@
         <button class="tab" data-tab="analytics" onclick="switchTab('analytics')"><i class="fas fa-chart-line"></i> Analitik</button>
         <button class="tab admin-only" data-tab="users" onclick="switchTab('users')"><i class="fas fa-users-gear"></i> Akun Operator</button>
         <button class="tab" data-tab="wa" onclick="switchTab('wa')"><i class="fab fa-whatsapp"></i> WhatsApp</button>
-        <button class="tab admin-only" data-tab="settings" onclick="switchTab('settings')"><i class="fas fa-sliders"></i> Pengaturan</button>
+        <button class="tab" data-tab="settings" onclick="switchTab('settings')"><i class="fas fa-sliders"></i> Pengaturan</button>
       </div>
     </nav>
 
@@ -128,6 +128,7 @@
         <span class="muted" id="bcImgEmpty" style="font-size:12px">Format JPG / PNG / WebP (maks. 5 MB)</span>
       </div>
     </div>
+    <label class="chk-inline" style="margin:6px 0 8px"><input type="checkbox" id="bcAllowDup"> Izinkan kirim ulang (boleh kirim 2x+ ke nomor yang sama hari ini)</label>
     <div class="sendbar" style="margin-top:6px">
       <button class="btn btn-primary" onclick="sendBroadcast()"><i class="fas fa-paper-plane"></i> Kirim Broadcast</button>
       <span class="muted" style="font-size:12px">Dikirim satu per satu dengan jeda sesuai Pengaturan</span>
@@ -140,10 +141,10 @@
       <div class="panel-title"><i class="fas fa-clock-rotate-left"></i> Riwayat Pesan Terkirim</div>
       <div class="toolbar">
         <input class="inp" id="q-riwayat" placeholder="Cari nama / nomor / pengirim..." oninput="renderRiwayat()">
-      <label class="tgl-wrap admin-only" onclick="toggleDelMode()" title="Mode hapus riwayat"><i class="fas fa-trash tgl-ico" aria-hidden="true"></i><span class="tgl-switch" id="tglDel"><span class="tgl-knob"></span></span><span class="tgl-lbl">Hapus</span></label>
+      <label class="tgl-wrap" onclick="toggleDelMode()" title="Mode hapus riwayat"><i class="fas fa-trash tgl-ico" aria-hidden="true"></i><span class="tgl-switch" id="tglDel"><span class="tgl-knob"></span></span><span class="tgl-lbl">Hapus</span></label>
         <button class="btn btn-ghost btn-sm" onclick="exportExcel('riwayat')" title="Export riwayat ke Excel"><i class="fas fa-file-excel" style="color:var(--green)"></i> Export</button>
         <button class="btn btn-ghost btn-sm" onclick="loadRiwayat()"><i class="fas fa-arrows-rotate"></i> Refresh</button>
-        <button class="btn btn-danger btn-sm admin-only" id="btnDelSel" onclick="delSelectedLogs()" style="display:none"><i class="fas fa-trash"></i> Hapus Terpilih (<span id="delCnt">0</span>)</button>
+        <button class="btn btn-danger btn-sm" id="btnDelSel" onclick="delSelectedLogs()" style="display:none"><i class="fas fa-trash"></i> Hapus Terpilih (<span id="delCnt">0</span>)</button>
       </div>
     </div>
     <div class="tbl-wrap"><table class="tbl-fit">
@@ -157,7 +158,7 @@
   <div class="panel" id="p-templates">
     <div class="panel-top">
       <div class="panel-title"><i class="fas fa-comment-dots"></i> Template Chat Custom</div>
-      <button class="btn btn-primary btn-sm admin-only" onclick="openTplNew()"><i class="fas fa-plus"></i> Template Baru</button>
+      <button class="btn btn-primary btn-sm" onclick="openTplNew()"><i class="fas fa-plus"></i> Template Baru</button>
     </div>
     <div class="toolbar" style="margin-bottom:14px">
       <select class="inp" id="tplFilterCat" onchange="renderTplCards()">
@@ -211,6 +212,10 @@
     <div class="setting-row">
       <div class="sr-info"><h4>Reset WhatsApp</h4><p>Hapus sesi & generate QR baru.</p></div>
       <button class="btn btn-danger btn-sm" onclick="resetWA()"><i class="fas fa-rotate"></i> Reset</button>
+    </div>
+    <div class="setting-row" id="rowChangePw" style="display:none">
+      <div class="sr-info"><h4>Ubah Password Akun</h4><p>Ganti password login akun Anda sendiri (minimal 6 karakter).</p></div>
+      <button class="btn btn-ghost btn-sm" onclick="changeOwnPassword()"><i class="fas fa-key"></i> Ubah</button>
     </div>
     <button class="btn btn-primary" onclick="saveSettings()"><i class="fas fa-floppy-disk"></i> Simpan Pengaturan</button>
   </div>
@@ -770,7 +775,8 @@ function sendBroadcast(){
   const nums=raw.split(/[\n,;]+/).map(s=>s.replace(/\D/g,'')).filter(n=>n.length>=9);
   if(!nums.length){toast('Nomor tidak valid',false);return;}
   const items=nums.map(n=>{const rec=(DB.debitur||[]).find(d=>String(d.CU_HPNO||d.nomor||'')===n)||(DB.leads||[]).find(l=>String(l['No HP']||'')===n);const name=rec?(rec.nama||rec['Nama Debitur']||''):'';return{phone:n,name,msg:msg.split('{nama}').join(name)};});
-  runBulk(items,`broadcast (${items.length} nomor)`,{media});
+  const allowDuplicate=Boolean($('bcAllowDup')?.checked);
+  runBulk(items,`broadcast (${items.length} nomor)`,{media,allowDuplicate});
 }
 async function bcParseExcel(input){
   const f=input.files[0];if(!f)return;
@@ -834,7 +840,7 @@ function renderTplCards(){
   const keys=Object.keys(templates).filter(k=>!cat||templates[k].category===cat);
   if(!keys.length){grid.innerHTML=`<div class="empty" style="grid-column:1/-1"><i class="fas fa-comment-slash"></i>Belum ada template</div>`;return;}
   const catNames={hariini:'Hari Ini',jatuhtemro:'JT H+3',overdue:'Overdue',sulit:'Sulit Koleksi',leads:'Leads',broadcast:'Broadcast'};
-  grid.innerHTML=keys.map(k=>{const t=templates[k];const isDef=Object.values(defaultTemplates).includes(k);return `<div class="tcard">${isDef?'<div class="def-tag">DEFAULT</div>':''}<h4>${esc(t.name)}</h4><span class="badge b-purple">${catNames[t.category]||t.category}</span><div class="tc-text">${esc(t.text)}</div><div class="tc-actions admin-only"><button class="btn btn-ghost btn-sm" onclick='editTpl("${k}")'><i class="fas fa-pen"></i> Edit</button><button class="btn btn-soft btn-sm" onclick='setDefTpl("${k}")'><i class="fas fa-star"></i> Default</button><button class="btn btn-danger btn-sm" onclick='delTpl("${k}")'><i class="fas fa-trash"></i></button></div></div>`;}).join('');
+  grid.innerHTML=keys.map(k=>{const t=templates[k];const isDef=Object.values(defaultTemplates).includes(k);return `<div class="tcard">${isDef?'<div class="def-tag">DEFAULT</div>':''}<h4>${esc(t.name)}</h4><span class="badge b-purple">${catNames[t.category]||t.category}</span><div class="tc-text">${esc(t.text)}</div><div class="tc-actions"><button class="btn btn-ghost btn-sm" onclick='editTpl("${k}")'><i class="fas fa-pen"></i> Edit</button><button class="btn btn-soft btn-sm" onclick='setDefTpl("${k}")'><i class="fas fa-star"></i> Default</button><button class="btn btn-danger btn-sm" onclick='delTpl("${k}")'><i class="fas fa-trash"></i></button></div></div>`;}).join('');
 }
 function openTplNew(){$('mTplTitle').textContent='Template Baru';$('tplName').value='';$('tplText').value='';$('tplCat').value=TABS.includes(activeTab)?activeTab:'broadcast';$('mTpl').dataset.editId='';openModal('mTpl');}
 function editTpl(id){const t=templates[id];if(!t)return;$('mTplTitle').textContent='Edit Template';$('tplName').value=t.name;$('tplText').value=t.text;$('tplCat').value=t.category;$('mTpl').dataset.editId=id;openModal('mTpl');}
@@ -1132,7 +1138,19 @@ function applyRoleUI(u){
       pill.innerHTML=`<i class="fas fa-shield-halved"></i> Admin Utama`;
     }
   }
-  if(isOp&&['users','settings'].includes(activeTab))switchTab('hariini');
+  if($('rowChangePw'))$('rowChangePw').style.display=isOp?'':'none';
+  if(isOp&&activeTab==='users')switchTab('hariini');
+}
+async function changeOwnPassword(){
+  const cur=prompt('Masukkan password lama Anda:');if(!cur)return;
+  const nw=prompt('Masukkan password baru (minimal 6 karakter):');if(!nw)return;
+  if(nw.length<6){toast('Password baru minimal 6 karakter',false);return;}
+  try{
+    const r=await fetch('/api/auth/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({currentPassword:cur,newPassword:nw})});
+    const j=await r.json();
+    if(j.success)toast('Password berhasil diperbarui');
+    else toast(j.error||'Gagal mengubah password',false);
+  }catch(e){toast('Gagal: '+e.message,false);}
 }
 function checkAuthStatus(){
   fetch('/api/auth/status').then(r=>r.json()).then(j=>{

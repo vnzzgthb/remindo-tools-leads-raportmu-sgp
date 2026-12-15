@@ -155,10 +155,28 @@ function loadUserData(authUser) {
   if (file === DATA_FILE) return loadData();
   if (existsSync(file)) {
     try {
-      return JSON.parse(readFileSync(file, 'utf8'));
+      const parsed = JSON.parse(readFileSync(file, 'utf8'));
+      return {
+        debitur: [],
+        leads: [],
+        messages: [],
+        sendLogs: [],
+        templates: {},
+        defaultTemplates: { overdue: null, sulit: null, leads: null, jatuhtemro: null, hariini: null, broadcast: null },
+        settings: { messageDelay: 3, randomJitter: 2, rowsPerPage: 15, waPollSec: 10, confirmBulk: true, autoRefreshOnTab: false, duplicateGuard: true },
+        ...parsed
+      };
     } catch (_) {}
   }
-  return { debitur: [], leads: [], messages: [] };
+  return {
+    debitur: [],
+    leads: [],
+    messages: [],
+    sendLogs: [],
+    templates: {},
+    defaultTemplates: { overdue: null, sulit: null, leads: null, jatuhtemro: null, hariini: null, broadcast: null },
+    settings: { messageDelay: 3, randomJitter: 2, rowsPerPage: 15, waPollSec: 10, confirmBulk: true, autoRefreshOnTab: false, duplicateGuard: true }
+  };
 }
 
 function saveUserData(authUser, data) {
@@ -167,12 +185,80 @@ function saveUserData(authUser, data) {
   writeFileSync(file, JSON.stringify(data, null, 2));
 }
 
-function clearOperatorDatabase(authUser) {
-  if (!authUser || authUser.role !== 'operator') return;
-  const cur = loadUserData(authUser);
-  cur.debitur = [];
-  cur.leads = [];
-  saveUserData(authUser, cur);
+function loadUserTemplates(authUser) {
+  if (!authUser || authUser.role === 'admin') {
+    return { templates: customTemplates || {}, defaultTemplates };
+  }
+  const data = loadUserData(authUser);
+  const templates = { ...(data.templates || {}) };
+  const defaults = { overdue: null, sulit: null, leads: null, jatuhtemro: null, hariini: null, broadcast: null, ...(data.defaultTemplates || {}) };
+  let seeded = false;
+  for (const [id, tmpl] of Object.entries(SEED_TEMPLATES)) {
+    if (!templates[id]) { templates[id] = { ...tmpl }; seeded = true; }
+  }
+  if (!defaults.overdue) defaults.overdue = 't_overdue_default';
+  if (!defaults.sulit) defaults.sulit = 't_sulit_default';
+  if (!defaults.leads) defaults.leads = 't_leads_default';
+  if (!defaults.jatuhtemro) defaults.jatuhtemro = 't_jatuhtemro_default';
+  if (!defaults.hariini) defaults.hariini = 't_hariini_default';
+  if (seeded) {
+    data.templates = templates;
+    data.defaultTemplates = defaults;
+    saveUserData(authUser, data);
+  }
+  return { templates, defaultTemplates: defaults };
+}
+
+function saveUserTemplates(authUser, templates, defaults) {
+  if (!authUser || authUser.role === 'admin') {
+    customTemplates = templates;
+    defaultTemplates = defaults;
+    saveTemplates();
+    return;
+  }
+  const data = loadUserData(authUser);
+  data.templates = templates;
+  data.defaultTemplates = defaults;
+  saveUserData(authUser, data);
+}
+
+function loadUserSettings(authUser) {
+  if (!authUser || authUser.role === 'admin') return loadSettings();
+  const data = loadUserData(authUser);
+  return data.settings || { messageDelay: 3, randomJitter: 2, rowsPerPage: 15, waPollSec: 10, confirmBulk: true, autoRefreshOnTab: false, duplicateGuard: true };
+}
+
+function saveUserSettings(authUser, patch) {
+  if (!authUser || authUser.role === 'admin') {
+    saveSettings(patch);
+    return loadSettings();
+  }
+  const data = loadUserData(authUser);
+  data.settings = { ...(data.settings || {}), ...patch };
+  saveUserData(authUser, data);
+  return data.settings;
+}
+
+function loadUserLogs(authUser) {
+  if (!authUser || authUser.role === 'admin') return loadLogs();
+  return loadUserData(authUser).sendLogs || [];
+}
+
+function saveUserLogs(authUser, logs) {
+  if (!authUser || authUser.role === 'admin') return saveLogs(logs);
+  const data = loadUserData(authUser);
+  data.sendLogs = (logs || []).slice(-500);
+  saveUserData(authUser, data);
+}
+
+function addUserLog(authUser, text, type = 'info', detail = '') {
+  if (!authUser || authUser.role === 'admin') return addLog(text, type, detail);
+  const log = { id: Date.now(), timestamp: new Date().toISOString(), type, text, detail };
+  const logs = loadUserLogs(authUser);
+  logs.push(log);
+  saveUserLogs(authUser, logs);
+  console.log(`[${authUser.username}:${type.toUpperCase()}] ${text}${detail ? ' - ' + detail : ''}`);
+  return log;
 }
 
 function loadLogs() {
@@ -242,7 +328,23 @@ const APP_USER = String(process.env.APP_USER || 'admin').trim();
 const APP_PASS = String(process.env.APP_PASS || 'remindo123').trim();
 const SESSION_TTL_MIN = Math.max(1, parseInt(process.env.SESSION_TTL_MINUTES || '30', 10) || 30);
 const SESSION_TTL_MS = SESSION_TTL_MIN * 60 * 1000;
-const SESSION_SECRET = (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+function loadOrCreateSessionSecret() {
+  const envSecret = (process.env.SESSION_SECRET || '').trim();
+  if (envSecret) return envSecret;
+  const secretFile = join(DATA_DIR, '.session_secret');
+  try {
+    if (existsSync(secretFile)) {
+      const saved = readFileSync(secretFile, 'utf8').trim();
+      if (saved.length >= 32) return saved;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    writeFileSync(secretFile, generated, { mode: 0o600 });
+    return generated;
+  } catch (_) {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+const SESSION_SECRET = loadOrCreateSessionSecret();
 const COOKIE_NAME = 'remindo_session';
 const DEVICE_COOKIE = 'remindo_dev';
 
@@ -523,7 +625,6 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(403).json({ error: 'Masa aktif akun operator sudah berakhir. Hubungi Admin untuk perpanjangan.' });
     }
     const opProfile = { id: op.id, username: op.username, name: op.name, role: 'operator', pengelola: op.pengelola || '', expiresAt: op.expiresAt || null };
-    clearOperatorDatabase(opProfile);
     const deviceChanged = await finalizeLogin(opProfile);
     return res.json({ success: true, user: op.username, role: 'operator', name: op.name, expiresAt: op.expiresAt || null, deviceChanged });
   }
@@ -535,6 +636,27 @@ app.post('/api/auth/logout', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
   res.json({ success: true });
+});
+
+app.post('/api/auth/change-password', (req, res) => {
+  const u = getAuthUser(req);
+  if (!u) return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+  if (u.role !== 'operator') {
+    return res.status(400).json({ error: 'Password Admin Utama diubah melalui file .env (APP_PASS).' });
+  }
+  const { currentPassword, newPassword } = req.body || {};
+  if (!newPassword || String(newPassword).length < 6) {
+    return res.status(400).json({ error: 'Password baru minimal 6 karakter' });
+  }
+  const users = loadUsers();
+  const idx = users.findIndex(x => x.id === u.id);
+  if (idx < 0) return res.status(404).json({ error: 'Akun tidak ditemukan' });
+  if (!verifyPassword(String(currentPassword || ''), users[idx].passwordHash)) {
+    return res.status(400).json({ error: 'Password lama salah' });
+  }
+  users[idx].passwordHash = hashPassword(String(newPassword));
+  saveUsers(users);
+  res.json({ success: true, message: 'Password berhasil diperbarui' });
 });
 
 app.get('/login', (req, res) => {
@@ -996,23 +1118,24 @@ app.get('/api/messages', (req, res) => {
   res.json(msgs.slice(-100));
 });
 
-// Delete specific messages by ids
-app.post('/api/messages/delete', requireAdmin, (req, res) => {
+// Delete specific messages by ids (isolated per account)
+app.post('/api/messages/delete', (req, res) => {
   try {
     const { ids } = req.body || {};
     if (!Array.isArray(ids) || !ids.length) {
       return res.status(400).json({ error: 'ids array wajib diisi' });
     }
     const idSet = new Set(ids.map(String));
-    const data = loadData();
+    const data = loadUserData(req.authUser);
+    data.messages = data.messages || [];
     const before = data.messages.length;
     data.messages = data.messages.filter(m => !idSet.has(String(m.id)));
     const removed = before - data.messages.length;
-    saveData(data);
-    // Also remove from send-logs
+    saveUserData(req.authUser, data);
+    // Also remove from user send-logs
     try {
-      const logs = loadLogs();
-      saveLogs(logs.filter(l => !idSet.has(String(l.id))));
+      const logs = loadUserLogs(req.authUser);
+      saveUserLogs(req.authUser, logs.filter(l => !idSet.has(String(l.id))));
     } catch (e) {}
     res.json({ success: true, removed });
   } catch (err) {
@@ -1257,10 +1380,10 @@ app.post('/api/upload-excel-manual', (req, res) => {
   }
 });
 
-// Get send logs
+// Get send logs (isolated per account)
 app.get('/api/send-logs', (req, res) => {
   try {
-    const logs = loadLogs();
+    const logs = loadUserLogs(req.authUser);
     res.json({ logs: logs.slice(-100) });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1296,18 +1419,18 @@ app.post('/api/broadcast-excel', (req, res) => {
   }
 });
 
-// Get template list
+// Get template list (isolated per account)
 app.get('/api/templates', (req, res) => {
   try {
-    const templates = customTemplates || {};
-    res.json({ templates, defaultTemplates });
+    const { templates, defaultTemplates: defs } = loadUserTemplates(req.authUser);
+    res.json({ templates, defaultTemplates: defs });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Set default template per category
-app.post('/api/templates/default', requireAdmin, (req, res) => {
+// Set default template per category (isolated per account)
+app.post('/api/templates/default', (req, res) => {
   try {
     const { category, id } = req.body;
     if (!category || !id) {
@@ -1316,46 +1439,46 @@ app.post('/api/templates/default', requireAdmin, (req, res) => {
     if (!['overdue', 'sulit', 'leads', 'broadcast', 'jatuhtemro', 'hariini'].includes(category)) {
       return res.status(400).json({ error: 'Category tidak valid' });
     }
-    if (!customTemplates[id]) {
+    const { templates, defaultTemplates: defs } = loadUserTemplates(req.authUser);
+    if (!templates[id]) {
       return res.status(404).json({ error: 'Template tidak ditemukan' });
     }
-    if (customTemplates[id].category !== category) {
+    if (templates[id].category !== category) {
       return res.status(400).json({ error: `Template bukan kategori ${category}` });
     }
-    defaultTemplates[category] = id;
-    saveTemplates();
-    res.json({ success: true, defaultTemplates });
+    defs[category] = id;
+    saveUserTemplates(req.authUser, templates, defs);
+    res.json({ success: true, defaultTemplates: defs });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Save template
-app.post('/api/templates', requireAdmin, (req, res) => {
+// Save template (isolated per account)
+app.post('/api/templates', (req, res) => {
   try {
     const { name, category, text } = req.body;
-    
     if (!name || !text) {
       return res.status(400).json({ error: 'Nama dan teks template wajib diisi' });
     }
-    
+    const { templates, defaultTemplates: defs } = loadUserTemplates(req.authUser);
     const id = Date.now().toString();
-    customTemplates[id] = { name, category, text };
-    saveTemplates();
-    
+    templates[id] = { name, category, text };
+    saveUserTemplates(req.authUser, templates, defs);
     res.json({ success: true, id, message: `Template "${name}" tersimpan` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Delete template
-app.delete('/api/templates/:id', requireAdmin, (req, res) => {
+// Delete template (isolated per account)
+app.delete('/api/templates/:id', (req, res) => {
   try {
     const id = req.params.id;
-    if (customTemplates[id]) {
-      delete customTemplates[id];
-      saveTemplates();
+    const { templates, defaultTemplates: defs } = loadUserTemplates(req.authUser);
+    if (templates[id]) {
+      delete templates[id];
+      saveUserTemplates(req.authUser, templates, defs);
       res.json({ success: true });
     } else {
       res.status(404).json({ error: 'Template tidak ditemukan' });
@@ -1365,29 +1488,27 @@ app.delete('/api/templates/:id', requireAdmin, (req, res) => {
   }
 });
 
-// Update template
-app.put('/api/templates/:id', requireAdmin, (req, res) => {
+// Update template (isolated per account)
+app.put('/api/templates/:id', (req, res) => {
   try {
     const id = req.params.id;
     const { name, text } = req.body;
-    
     if (!name || !text) {
       return res.status(400).json({ error: 'Nama dan teks template wajib diisi' });
     }
-    
-    customTemplates[id] = { ...customTemplates[id], name, text };
-    saveTemplates();
-    
+    const { templates, defaultTemplates: defs } = loadUserTemplates(req.authUser);
+    templates[id] = { ...templates[id], name, text };
+    saveUserTemplates(req.authUser, templates, defs);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Get settings
+// Get settings (isolated per account)
 app.get('/api/settings', (req, res) => {
   try {
-    const data = loadSettings();
+    const data = loadUserSettings(req.authUser);
     res.json({
       messageDelay: data.messageDelay || 3,
       randomJitter: data.randomJitter ?? 2,
@@ -1402,8 +1523,8 @@ app.get('/api/settings', (req, res) => {
   }
 });
 
-// Save settings
-app.post('/api/settings', requireAdmin, (req, res) => {
+// Save settings (isolated per account)
+app.post('/api/settings', (req, res) => {
   try {
     const { messageDelay, randomJitter, rowsPerPage, waPollSec, confirmBulk, autoRefreshOnTab, duplicateGuard } = req.body;
     if (messageDelay !== undefined && (typeof messageDelay !== 'number' || messageDelay < 1)) {
@@ -1417,8 +1538,8 @@ app.post('/api/settings', requireAdmin, (req, res) => {
     if (confirmBulk !== undefined) patch.confirmBulk = Boolean(confirmBulk);
     if (autoRefreshOnTab !== undefined) patch.autoRefreshOnTab = Boolean(autoRefreshOnTab);
     if (duplicateGuard !== undefined) patch.duplicateGuard = Boolean(duplicateGuard);
-    saveSettings(patch);
-    res.json({ success: true, settings: loadSettings() });
+    const saved = saveUserSettings(req.authUser, patch);
+    res.json({ success: true, settings: saved });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1446,25 +1567,25 @@ app.get('/api/bot-info', (req, res) => {
   }
 });
 
-// Clear logs & message history
-app.post('/api/clear-logs', requireAdmin, (req, res) => {
+// Clear logs & message history (isolated per account)
+app.post('/api/clear-logs', (req, res) => {
   try {
-    saveLogs([]);
-    const dataStore = loadData();
+    saveUserLogs(req.authUser, []);
+    const dataStore = loadUserData(req.authUser);
     dataStore.messages = [];
-    saveData(dataStore);
+    saveUserData(req.authUser, dataStore);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.post('/api/clear-messages', requireAdmin, (req, res) => {
+app.post('/api/clear-messages', (req, res) => {
   try {
-    const dataStore = loadData();
+    const dataStore = loadUserData(req.authUser);
     dataStore.messages = [];
-    saveData(dataStore);
-    saveLogs([]);
+    saveUserData(req.authUser, dataStore);
+    saveUserLogs(req.authUser, []);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1482,7 +1603,7 @@ app.post('/api/send-message-direct', async (req, res) => {
     }
 
     const cleanPhone = waService.formatPhone(phone);
-    const curSettings = loadSettings();
+    const curSettings = loadUserSettings(req.authUser);
     const guardOn = curSettings.duplicateGuard !== false && !allowDuplicate;
     if (guardOn && cleanPhone) {
       const dataCheck = loadUserData(req.authUser);
@@ -1493,7 +1614,7 @@ app.post('/api/send-message-direct', async (req, res) => {
         m.sentAt && new Date(m.sentAt).toLocaleDateString('en-CA') === todayKey
       );
       if (alreadySent) {
-        addLog(`⏭️ SKIP Duplicate Guard: ${name || cleanPhone}`, 'warning', 'Sudah dikirimi pesan hari ini');
+        addUserLog(req.authUser, `⏭️ SKIP Duplicate Guard: ${name || cleanPhone}`, 'warning', 'Sudah dikirimi pesan hari ini');
         return res.json({
           success: false,
           duplicate: true,
@@ -1514,7 +1635,7 @@ app.post('/api/send-message-direct', async (req, res) => {
       media = { buffer: buf, mimetype: imageMime || 'image/jpeg', filename: imageName || 'brosur.jpg' };
     }
     
-    addLog(`Memulai kirim${media ? ' gambar' : ''} ke ${name || phone}`, 'info', 'WhatsApp');
+    addUserLog(req.authUser, `Memulai kirim${media ? ' gambar' : ''} ke ${name || phone}`, 'info', 'WhatsApp');
     
     let success = false;
     let status = 'queued';
@@ -1524,14 +1645,14 @@ app.post('/api/send-message-direct', async (req, res) => {
     const sk = getSessionKey(req.authUser);
     if (waService.isConnected(sk)) {
       try {
-        addLog(`Cek keaktifan nomor ${phone}...`, 'info', name);
+        addUserLog(req.authUser, `Cek keaktifan nomor ${phone}...`, 'info', name);
         const checkResult = await waService.checkNumberActive(sk, phone);
         
         if (!checkResult.exists) {
           notRegistered = true;
           status = 'not_registered';
           errorMsg = checkResult.reason || 'Nomor tidak terdaftar di WhatsApp';
-          addLog(`⏭️ SKIP: Nomor tidak aktif`, 'warning', `${name} (${phone}) - ${errorMsg}`);
+          addUserLog(req.authUser, `⏭️ SKIP: Nomor tidak aktif`, 'warning', `${name} (${phone}) - ${errorMsg}`);
         } else {
           const result = await waService.sendMessage(sk, phone, message || '', media, checkResult);
           success = result.success;
@@ -1539,20 +1660,20 @@ app.post('/api/send-message-direct', async (req, res) => {
           errorMsg = result.error || '';
           
           if (success) {
-            addLog(`✅ Terkirim${media ? ' (+Gambar)' : ''} ke ${name || checkResult.clean}`, 'success', (message || imageName || '').substring(0, 50));
+            addUserLog(req.authUser, `✅ Terkirim${media ? ' (+Gambar)' : ''} ke ${name || checkResult.clean}`, 'success', (message || imageName || '').substring(0, 50));
           } else {
-            addLog(`❌ Gagal ke ${name || checkResult.clean}`, 'error', errorMsg);
+            addUserLog(req.authUser, `❌ Gagal ke ${name || checkResult.clean}`, 'error', errorMsg);
           }
         }
       } catch (e) {
         status = 'failed';
         errorMsg = e.message;
-        addLog(`❌ Error kirim ke ${name || phone}`, 'error', e.message);
+        addUserLog(req.authUser, `❌ Error kirim ke ${name || phone}`, 'error', e.message);
       }
     } else {
       status = 'disconnected';
       errorMsg = 'WhatsApp not connected';
-      addLog(`❌ WhatsApp tidak terhubung`, 'warning', 'Status: ' + waService.getConnectionStatus(sk));
+      addUserLog(req.authUser, `❌ WhatsApp tidak terhubung`, 'warning', 'Status: ' + waService.getConnectionStatus(sk));
     }
     
     // Log message (isolated per account)

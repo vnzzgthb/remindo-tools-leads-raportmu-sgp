@@ -12,6 +12,7 @@ data_*.json
 send-logs.json
 users.json
 device-locks.json
+.session_secret
 storage/
 contoh_nasabah.xlsx
 sample_nasabah.xlsx
