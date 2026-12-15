@@ -1268,8 +1268,32 @@ function getFollowUpStats() {
 
 app.get('/api/followup-stats', (req, res) => {
   try {
-    const stats = getFollowUpStats();
-    res.json(stats);
+    const dataStore = loadUserData(req.authUser);
+    const msgs = dataStore.messages || [];
+    const mksByPhone = {};
+    (dataStore.debitur || []).forEach(d => {
+      const hp = waService.formatPhone(d.CU_HPNO || '');
+      const mks = String(d.nama_mks || '').trim();
+      if (hp && mks) mksByPhone[hp] = mks;
+    });
+    (dataStore.leads || []).forEach(l => {
+      const hp = waService.formatPhone(l['No HP'] || '');
+      const mks = String(l['PENGELOLA'] || l['sgp_nama'] || '').trim();
+      if (hp && mks && !mksByPhone[hp]) mksByPhone[hp] = mks;
+    });
+    const stats = {};
+    msgs.forEach(m => {
+      const hp = waService.formatPhone(m.phone || '');
+      const am = mksByPhone[hp] || m.sentBy || 'Umum';
+      if (!stats[am]) stats[am] = { total: 0, success: 0 };
+      stats[am].total++;
+      if (m.status === 'sent') stats[am].success++;
+    });
+    res.json(Object.entries(stats).map(([am, d]) => ({
+      am,
+      total: d.total,
+      successRate: d.total ? (d.success / d.total * 100).toFixed(1) : '0.0'
+    })));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

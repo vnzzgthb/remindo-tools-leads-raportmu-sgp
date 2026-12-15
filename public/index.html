@@ -763,7 +763,7 @@ async function runBulk(items,label,opts={}){
   $('btnCancel').style.display='none';$('btnDone').style.display='';
   $('sendCur').textContent=bulkStop.v?'Dibatalkan':'Selesai!';
   toast(`Selesai: ${ok} terkirim, ${fail} gagal, ${skip} dilewati`,fail===0);
-  loadRiwayat().then(()=>{if(TABS.includes(activeTab))render(activeTab,pages[activeTab]||1);});
+  loadRiwayat().then(()=>{if(TABS.includes(activeTab))render(activeTab,pages[activeTab]||1);else if(activeTab==='analytics')renderAnalytics();});
 }
 function addSLog(text,cls){const d=document.createElement('div');d.className=cls;d.textContent=text;$('sendLog').prepend(d);}
 function cancelBulk(){bulkStop.v=true;toast('Pengiriman dibatalkan',false);}
@@ -865,18 +865,20 @@ async function renderAnalytics(){
   const debitur=DB.debitur||[];
   const totalDeb=debitur.length;
   const leadsCnt=(DB.leads||[]).length;
-  const sumTgg=debitur.reduce((a,d)=>a+(Number(d.total_tgg)||0),0);
-  const sumBade=debitur.reduce((a,d)=>a+(Number(d.bade)||0),0)*1000000;
-  const sumAng=debitur.reduce((a,d)=>a+(Number(d.angsuran)||0),0);
+  const toNum=v=>Number(String(v??0).replace(/[^0-9.-]/g,''))||0;
+  const sumTgg=debitur.reduce((a,d)=>a+toNum(d.total_tgg),0);
+  const sumBade=debitur.reduce((a,d)=>a+toNum(d.bade),0)*1000000;
+  const sumAng=debitur.reduce((a,d)=>a+toNum(d.angsuran),0);
   const jtToday=rowsOf('hariini').length,jt3=rowsOf('jatuhtemro').length;
   const overdue=debitur.filter(d=>(parseInt(d.hr_tgg)||0)>0).length;
-  const sulit=debitur.filter(d=>d.Kecukupan_Saldo==='Saldo Kurang').length;
+  const sulit=debitur.filter(d=>String(d.Kecukupan_Saldo||'').toLowerCase().includes('kurang')).length;
 
-  // KOL distribution
+  // KOL distribution (normalize "01"->"1", "03"->"3", "04"->"4", "05"->"5", fallback to bikole)
+  const normKol=d=>String(d.kol_Is??d.bikole??'').trim().toUpperCase().replace(/^0+(\d)/,'$1');
   const kolOrder=['1','2A','2B','2C','3','4','5'];
-  const kolCount={};debitur.forEach(d=>{const k=String(d.kol_Is||'').trim();if(k)kolCount[k]=(kolCount[k]||0)+1;});
+  const kolCount={};debitur.forEach(d=>{const k=normKol(d);if(k)kolCount[k]=(kolCount[k]||0)+1;});
   const kol1=kolCount['1']||0;
-  const kol2=(kolCount['2A']||0)+(kolCount['2B']||0)+(kolCount['2C']||0);
+  const kol2=(kolCount['2']||0)+(kolCount['2A']||0)+(kolCount['2B']||0)+(kolCount['2C']||0);
   const kol3=(kolCount['3']||0)+(kolCount['4']||0)+(kolCount['5']||0);
   const lancarPct=totalDeb?Math.round(kol1/totalDeb*1000)/10:0;
   const nonLancar=totalDeb-kol1;
@@ -972,7 +974,7 @@ async function renderAnalytics(){
   const kolBarSvg=`<svg class="an-bar-svg" viewBox="0 0 ${kW} ${kH}">${kolCols}</svg>`;
 
   // 6. Product Distribution Multi-Segment Donut
-  const prodCount={};debitur.forEach(d=>{const p=d.produk||'Lainnya';prodCount[p]=(prodCount[p]||0)+1;});
+  const prodCount={};debitur.forEach(d=>{const p=String(d.produk||'').trim()||'Lainnya';prodCount[p]=(prodCount[p]||0)+1;});
   const prodEntries=Object.entries(prodCount).sort((a,b)=>b[1]-a[1]);
   const prodPalette=['var(--primary)','var(--sky-solid)','var(--violet-solid)','var(--green-solid)','var(--amber-solid)','var(--red-solid)'];
   const pr=74,pcx=100,pcy=100,pcirc=2*Math.PI*pr;
@@ -1333,7 +1335,7 @@ function downloadBulkCreds(){
   a.download='akun_operator_remindo.csv';a.click();
 }
 
-async function loadDB(){try{const r=await fetch('/api/database');const j=await r.json();DB={debitur:j.debitur||[],leads:j.leads||[]};const mksByPhone={};DB.debitur.forEach(d=>{const k=String(d.CU_HPNO||'').trim();if(k)mksByPhone[k]=String(d.nama_mks||'').trim();});DB.debitur.forEach((d,i)=>{if(d._id===undefined)d._id=d.acctno??i;});const mksByName={};DB.debitur.forEach(d=>{const k=String(d.nama||'').trim().toUpperCase();if(k&&!mksByName[k])mksByName[k]=String(d.nama_mks||'').trim();});DB.leads.forEach((l,i)=>{if(l._id===undefined)l._id=i;const byHp=mksByPhone[String(l['No HP']||'').trim()];const byName=mksByName[String(l['Nama Debitur']||'').trim().toUpperCase()];l._pengelola=l['PENGELOLA']||l['sgp_nama']||byHp||byName||l.nama_mks||'';});updateStatCards();fillPengelolaDropdowns();if(TABS.includes(activeTab))render(activeTab,pages[activeTab]||1);}catch(e){toast('Gagal load database',false);}}
+async function loadDB(){try{const r=await fetch('/api/database');const j=await r.json();DB={debitur:j.debitur||[],leads:j.leads||[]};const mksByPhone={};DB.debitur.forEach(d=>{const k=String(d.CU_HPNO||'').trim();if(k)mksByPhone[k]=String(d.nama_mks||'').trim();});DB.debitur.forEach((d,i)=>{if(d._id===undefined)d._id=d.acctno??i;});const mksByName={};DB.debitur.forEach(d=>{const k=String(d.nama||'').trim().toUpperCase();if(k&&!mksByName[k])mksByName[k]=String(d.nama_mks||'').trim();});DB.leads.forEach((l,i)=>{if(l._id===undefined)l._id=i;const byHp=mksByPhone[String(l['No HP']||'').trim()];const byName=mksByName[String(l['Nama Debitur']||'').trim().toUpperCase()];l._pengelola=l['PENGELOLA']||l['sgp_nama']||byHp||byName||l.nama_mks||'';});updateStatCards();fillPengelolaDropdowns();if(TABS.includes(activeTab))render(activeTab,pages[activeTab]||1);else if(activeTab==='analytics')renderAnalytics();}catch(e){toast('Gagal load database',false);}}
 async function loadDbAuto(){toast('Memuat Database.xlsx...');try{const r=await fetch('/api/upload-database-auto',{method:'POST'});const j=await r.json();if(j.error)throw new Error(j.error);toast(j.message||'Database dimuat');await loadDB();}catch(e){toast('Gagal: '+e.message,false);}}
 async function uploadExcel(input){const f=input.files[0];if(!f)return;toast('Mengupload '+f.name+'...');const fd=new FormData();fd.append('file',f);try{const r=await fetch('/api/upload-excel-manual',{method:'POST',body:fd});const j=await r.json();if(j.error)throw new Error(j.error);toast(j.message||'Upload sukses');await loadDB();}catch(e){toast('Gagal upload: '+e.message,false);}input.value='';}
 async function loadTemplates(){try{const r=await fetch('/api/templates');const j=await r.json();templates=j.templates||{};defaultTemplates=j.defaultTemplates||{};fillTplDropdowns();if(activeTab==='templates')renderTplCards();}catch(e){}}
