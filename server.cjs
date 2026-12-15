@@ -1275,6 +1275,109 @@ app.get('/api/followup-stats', (req, res) => {
   }
 });
 
+function isLikelyPhone(val) {
+  const s = String(val ?? '').trim();
+  if (/[a-zA-Z]/.test(s)) return false;
+  const d = s.replace(/\D/g, '');
+  return d.length >= 9 && d.length <= 15 && /^(0|62)?8[1-9]\d{7,12}$/.test(d);
+}
+
+function parseWorkbookData(workbook) {
+  const dataSheet = workbook.Sheets['Data'] || workbook.Sheets[workbook.SheetNames[0]];
+  const leadsSheet = workbook.Sheets['Leads'] || workbook.Sheets[workbook.SheetNames[1]];
+
+  const rawDebitur = dataSheet ? XLSX.utils.sheet_to_json(dataSheet) : [];
+  const unitByCif = {};
+  const debitur = rawDebitur.map((d, idx) => {
+    const namaMks = String(d.nama_mks || '').trim();
+    const cif = String(d.CIF || d.cifno || '').trim();
+    if (cif) unitByCif[cif] = { kocab: String(d.kocab || '').trim(), mbu: String(d.mbu || '').trim() };
+    return {
+      ...d,
+      _id: idx,
+      nama: String(d.nama || '').trim(),
+      nama_mks: namaMks,
+      hr_tgg: Number(d['Hari Tertanggung'] ?? d.hr_tgg ?? 0) || 0,
+      CU_HPNO: waService.formatPhone(d.CU_HPNO || d['No HP'] || d.nomor || ''),
+      total_tgg: Number(d.total_tgg ?? d.tunggakan ?? d['Total Tunggakan'] ?? 0) || 0,
+      Easy_Coll: d.Easy_Coll || d.easy_coll || 'Ya'
+    };
+  });
+
+  const enrichedLeads = [];
+  if (leadsSheet) {
+    const matrix = XLSX.utils.sheet_to_json(leadsSheet, { header: 1, defval: '' });
+    if (matrix.length > 1) {
+      const headers = matrix[0].map(h => String(h ?? '').trim());
+      const h0 = headers[0].toLowerCase();
+      const hasUnitCols = h0.includes('kode') || h0.includes('unit') || h0 === 'kocab';
+
+      for (let r = 1; r < matrix.length; r++) {
+        const rawRow = matrix[r];
+        if (!Array.isArray(rawRow) || rawRow.every(c => String(c ?? '').trim() === '')) continue;
+
+        let row = rawRow;
+        let extraKodeUnit = '';
+        let extraNamaUnit = '';
+
+        // Auto-heal rows shifted +2 columns right (e.g. prepended Kode Unit & Nama Unit when header starts at cifno)
+        if (!hasUnitCols && rawRow.length >= 6 && isLikelyPhone(rawRow[4]) && (!isLikelyPhone(rawRow[2]) || /[a-zA-Z]/.test(String(rawRow[0] ?? '')))) {
+          extraKodeUnit = String(rawRow[0] ?? '').trim();
+          extraNamaUnit = String(rawRow[1] ?? '').trim();
+          row = rawRow.slice(2);
+        } else if (hasUnitCols && rawRow.length >= 4 && !isLikelyPhone(rawRow[4]) && isLikelyPhone(rawRow[2])) {
+          // Reverse case: header has Kode Unit + Nama Unit, but row starts directly at cifno
+          row = ['', '', ...rawRow];
+        }
+
+        const obj = {};
+        for (let c = 0; c < headers.length; c++) {
+          const key = headers[c];
+          if (!key) continue;
+          const val = row[c] ?? '';
+          // Keep first non-empty value if header name is duplicated (e.g. "Tindakan, Tindakan")
+          if (!(key in obj) || String(obj[key]).trim() === '') {
+            obj[key] = val;
+          }
+        }
+
+        // Auto-align Consent & Tindakan from tail if column count varied by 1 (3x NO vs 4x NO)
+        const consentIdx = row.findIndex((v, i) => i >= Math.max(0, headers.length - 8) && /^(ada consent|belum ada consent)$/i.test(String(v ?? '').trim()));
+        if (consentIdx >= 0) {
+          obj['Consent'] = String(row[consentIdx]).trim();
+          if (row[consentIdx + 1] !== undefined && String(row[consentIdx + 1]).trim() !== '') {
+            obj['Tindakan'] = String(row[consentIdx + 1]).trim();
+          }
+        }
+
+        const cif = String(obj['cifno'] || obj['CIF'] || '').trim();
+        const fallbackUnit = unitByCif[cif] || {};
+        const kodeUnit = extraKodeUnit || String(obj['Kode Unit'] || fallbackUnit.kocab || '').trim();
+        const namaUnit = extraNamaUnit || String(obj['Nama Unit'] || fallbackUnit.mbu || '').trim();
+        const pengelola = String(obj['PENGELOLA'] || obj['sgp_nama'] || obj['Pengelola'] || obj.nama_mks || '').trim();
+
+        enrichedLeads.push({
+          ...obj,
+          _id: enrichedLeads.length,
+          'Kode Unit': kodeUnit,
+          'Nama Unit': namaUnit,
+          'Nama Debitur': String(obj['Nama Debitur'] || obj['nama'] || '').trim(),
+          'No HP': waService.formatPhone(obj['No HP'] || obj['Nomor HP'] || obj.nomor || ''),
+          'PENGELOLA': pengelola,
+          'Eligible_1': String(obj['Eligible_1'] || '').trim(),
+          'prod_1': String(obj['prod_1'] || '').trim(),
+          'Leads Group': String(obj['Leads Group'] || '').trim(),
+          'Max Limit Eligible_1': parseInt(String(obj['Max Limit Eligible_1'] ?? 0).replace(/[^\d-]/g, ''), 10) || 0,
+          'Consent': String(obj['Consent'] || '').trim(),
+          'Tindakan': String(obj['Tindakan'] || '').trim()
+        });
+      }
+    }
+  }
+
+  return { debitur, leads: enrichedLeads };
+}
+
 // Auto-load database dari folder Database (Database/Database.xlsx)
 app.post('/api/upload-database-auto', requireAdmin, (req, res) => {
   try {
@@ -1285,32 +1388,7 @@ app.post('/api/upload-database-auto', requireAdmin, (req, res) => {
     }
     
     const workbook = XLSX.readFile(dbPath);
-    
-    // Sheet 1: Data (Debitur)
-    const dataSheet = workbook.Sheets['Data'];
-    let debitur = XLSX.utils.sheet_to_json(dataSheet);
-    
-    // Sheet 2: Leads
-    const leadsSheet = workbook.Sheets['Leads'];
-    const leads = XLSX.utils.sheet_to_json(leadsSheet);
-    
-    // Enrich debitur dengan field yang hilang
-    debitur = debitur.map((d, idx) => ({
-      ...d,
-      _id: idx,
-      hr_tgg: Number(d['Hari Tertanggung'] ?? d.hr_tgg ?? 0) || 0,
-      CU_HPNO: waService.formatPhone(d.CU_HPNO || d['No HP'] || d.nomor || ''),
-      total_tgg: Number(d.total_tgg ?? d.tunggakan ?? d['Total Tunggakan'] ?? 0) || 0,
-      Easy_Coll: d.Easy_Coll || d.easy_coll || 'Ya'
-    }));
-    
-    // Enrich leads
-    const enrichedLeads = leads.map((l, idx) => ({
-      ...l,
-      _id: idx,
-      'No HP': waService.formatPhone(l['No HP'] || l['Nomor HP'] || l.nomor || ''),
-      'Max Limit Eligible_1': Number(l['Max Limit Eligible_1'] ?? 0) || 0
-    }));
+    const { debitur, leads: enrichedLeads } = parseWorkbookData(workbook);
     
     // Store in data.json
     const dataStore = loadData();
@@ -1340,30 +1418,7 @@ app.post('/api/upload-excel-manual', (req, res) => {
 
     const file = req.files.file;
     const workbook = XLSX.read(file.data, { type: 'buffer' });
-    
-    const dataSheet = workbook.Sheets['Data'] || workbook.Sheets[workbook.SheetNames[0]];
-    const leadsSheet = workbook.Sheets['Leads'] || workbook.Sheets[workbook.SheetNames[1]];
-    
-    let debitur = XLSX.utils.sheet_to_json(dataSheet);
-    const leads = leadsSheet ? XLSX.utils.sheet_to_json(leadsSheet) : [];
-    
-    // Enrich debitur
-    debitur = debitur.map((d, idx) => ({
-      ...d,
-      _id: idx,
-      hr_tgg: parseInt(d['Hari Tertanggung'] || d.hr_tgg || 0) || 0,
-      CU_HPNO: waService.formatPhone(d.CU_HPNO || d['No HP'] || d.nomor || ''),
-      total_tgg: parseInt(d.total_tgg || d.tunggakan || d['Total Tunggakan'] || 0) || 0,
-      Easy_Coll: d.Easy_Coll || d.easy_coll || 'Ya'
-    }));
-    
-    // Enrich leads
-    const enrichedLeads = leads.map((l, idx) => ({
-      ...l,
-      _id: idx,
-      'No HP': waService.formatPhone(l['No HP'] || l['Nomor HP'] || l.nomor || ''),
-      'Max Limit Eligible_1': parseInt(l['Max Limit Eligible_1'] || 0) || 0
-    }));
+    const { debitur, leads: enrichedLeads } = parseWorkbookData(workbook);
     
     const dataStore = loadUserData(req.authUser);
     dataStore.debitur = debitur;
