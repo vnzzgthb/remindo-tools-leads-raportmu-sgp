@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const express = require('express');
 const fileUpload = require('express-fileupload');
 const cors = require('cors');
-const { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } = require('fs');
+const { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, readdirSync, unlinkSync } = require('fs');
 const { join } = require('path');
 const cron = require('node-cron');
 const XLSX = require('xlsx');
@@ -141,8 +141,20 @@ function loadData() {
   return getDefaultData();
 }
 
+function atomicWriteJson(filePath, data) {
+  const json = JSON.stringify(data, null, 2);
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    writeFileSync(tmpPath, json);
+    renameSync(tmpPath, filePath);
+  } catch (err) {
+    try { if (existsSync(tmpPath)) unlinkSync(tmpPath); } catch (_) {}
+    writeFileSync(filePath, json);
+  }
+}
+
 function saveData(data) {
-  writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
+  atomicWriteJson(DATA_FILE, data);
 }
 
 function getDataFileForUser(authUser) {
@@ -182,7 +194,7 @@ function loadUserData(authUser) {
 function saveUserData(authUser, data) {
   const file = getDataFileForUser(authUser);
   if (file === DATA_FILE) return saveData(data);
-  writeFileSync(file, JSON.stringify(data, null, 2));
+  atomicWriteJson(file, data);
 }
 
 function loadUserTemplates(authUser) {
@@ -269,7 +281,7 @@ function loadLogs() {
 }
 
 function saveLogs(logs) {
-  writeFileSync(LOGS_FILE, JSON.stringify(logs.slice(-500), null, 2));
+  atomicWriteJson(LOGS_FILE, logs.slice(-500));
 }
 
 function addLog(text, type = 'info', detail = '') {
@@ -365,7 +377,7 @@ function loadDeviceLocks() {
 }
 
 function saveDeviceLocks(locks) {
-  writeFileSync(DEVICE_LOCKS_FILE, JSON.stringify(locks, null, 2));
+  atomicWriteJson(DEVICE_LOCKS_FILE, locks);
 }
 
 function safeEq(a, b) {
@@ -402,7 +414,7 @@ function loadUsers() {
 }
 
 function saveUsers(users) {
-  writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
+  atomicWriteJson(USERS_FILE, users);
 }
 
 function computeExpiry(durationDays) {
@@ -624,6 +636,12 @@ app.post('/api/auth/login', async (req, res) => {
     if (isUserExpired(op)) {
       return res.status(403).json({ error: 'Masa aktif akun operator sudah berakhir. Hubungi Admin untuk perpanjangan.' });
     }
+    const allUsers = loadUsers();
+    const opIdx = allUsers.findIndex(u => u.id === op.id);
+    if (opIdx >= 0) {
+      allUsers[opIdx].lastLoginAt = new Date().toISOString();
+      saveUsers(allUsers);
+    }
     const opProfile = { id: op.id, username: op.username, name: op.name, role: 'operator', pengelola: op.pengelola || '', expiresAt: op.expiresAt || null };
     const deviceChanged = await finalizeLogin(opProfile);
     return res.json({ success: true, user: op.username, role: 'operator', name: op.name, expiresAt: op.expiresAt || null, deviceChanged });
@@ -687,25 +705,39 @@ if (AUTH_ENABLED) {
   });
 }
 
+function countSentTodayForUser(authUser) {
+  const todayKey = new Date().toLocaleDateString('en-CA');
+  const msgs = loadUserData(authUser).messages || [];
+  return msgs.filter(m => m.status === 'sent' && m.sentAt && new Date(m.sentAt).toLocaleDateString('en-CA') === todayKey).length;
+}
+
 // Operator Account Management (Admin Only)
 app.get('/api/users', requireAdmin, (req, res) => {
-  const users = loadUsers().map(u => ({
-    id: u.id,
-    username: u.username,
-    name: u.name,
-    pengelola: u.pengelola || '',
-    active: u.active !== false,
-    durationLabel: u.durationLabel || 'Lifetime',
-    expiresAt: u.expiresAt || null,
-    isExpired: isUserExpired(u),
-    createdAt: u.createdAt
-  }));
+  const users = loadUsers().map(u => {
+    const profile = { id: u.id, username: u.username, role: 'operator' };
+    const sk = getSessionKey(profile);
+    return {
+      id: u.id,
+      username: u.username,
+      name: u.name,
+      pengelola: u.pengelola || '',
+      active: u.active !== false,
+      durationLabel: u.durationLabel || 'Lifetime',
+      expiresAt: u.expiresAt || null,
+      isExpired: isUserExpired(u),
+      dailyQuota: Math.max(0, parseInt(u.dailyQuota, 10) || 0),
+      sentToday: countSentTodayForUser(profile),
+      waStatus: waService.getSessionSummary(sk),
+      lastLoginAt: u.lastLoginAt || null,
+      createdAt: u.createdAt
+    };
+  });
   res.json(users);
 });
 
 app.post('/api/users', requireAdmin, (req, res) => {
   try {
-    const { username, name, password, pengelola, durationDays } = req.body || {};
+    const { username, name, password, pengelola, durationDays, dailyQuota } = req.body || {};
     const uname = sanitizeUsername(username);
     if (!uname || !/^[a-z0-9._-]{3,32}$/.test(uname)) {
       return res.status(400).json({ error: 'Username harus 3–32 karakter (huruf, angka, titik, _, -)' });
@@ -721,6 +753,7 @@ app.post('/api/users', requireAdmin, (req, res) => {
       return res.status(400).json({ error: `Username "${uname}" sudah terdaftar` });
     }
     const { expiresAt, durationLabel } = computeExpiry(durationDays);
+    const quota = Math.max(0, Math.min(100000, parseInt(dailyQuota, 10) || 0));
     const created = {
       id: `op_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
       username: uname,
@@ -730,11 +763,13 @@ app.post('/api/users', requireAdmin, (req, res) => {
       active: true,
       durationLabel,
       expiresAt,
+      dailyQuota: quota,
+      lastLoginAt: null,
       createdAt: new Date().toISOString()
     };
     users.push(created);
     saveUsers(users);
-    res.json({ success: true, user: { id: created.id, username: created.username, name: created.name, pengelola: created.pengelola, active: true, durationLabel, expiresAt } });
+    res.json({ success: true, user: { id: created.id, username: created.username, name: created.name, pengelola: created.pengelola, active: true, durationLabel, expiresAt, dailyQuota: quota } });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -742,13 +777,14 @@ app.post('/api/users', requireAdmin, (req, res) => {
 
 app.post('/api/users/bulk', requireAdmin, (req, res) => {
   try {
-    const { mode = 'prefix', prefix = 'op', count = 5, startNumber = 1, lines = '', passwordMode = 'random', fixedPassword = '', pengelola = '', durationDays = 30 } = req.body || {};
+    const { mode = 'prefix', prefix = 'op', count = 5, startNumber = 1, lines = '', passwordMode = 'random', fixedPassword = '', pengelola = '', durationDays = 30, dailyQuota = 0 } = req.body || {};
     if (passwordMode === 'fixed' && (!fixedPassword || String(fixedPassword).length < 4)) {
       return res.status(400).json({ error: 'Password tetap minimal 4 karakter' });
     }
     const users = loadUsers();
     const existing = new Set([APP_USER.toLowerCase(), ...users.map(u => u.username.toLowerCase())]);
     const { expiresAt, durationLabel } = computeExpiry(durationDays);
+    const quota = Math.max(0, Math.min(100000, parseInt(dailyQuota, 10) || 0));
     const created = [];
     const skipped = [];
 
@@ -772,11 +808,13 @@ app.post('/api/users/bulk', requireAdmin, (req, res) => {
         active: true,
         durationLabel,
         expiresAt,
+        dailyQuota: quota,
+        lastLoginAt: null,
         createdAt: new Date().toISOString()
       };
       users.push(rec);
       existing.add(uname);
-      created.push({ username: rec.username, name: rec.name, password: plainPw, pengelola: rec.pengelola || 'Semua', durationLabel, expiresAt });
+      created.push({ username: rec.username, name: rec.name, password: plainPw, pengelola: rec.pengelola || 'Semua', durationLabel, expiresAt, dailyQuota: quota });
       return true;
     };
 
@@ -820,10 +858,11 @@ app.put('/api/users/:id', requireAdmin, (req, res) => {
     const idx = users.findIndex(u => u.id === req.params.id);
     if (idx < 0) return res.status(404).json({ error: 'Akun tidak ditemukan' });
     const u = users[idx];
-    const { name, pengelola, active, durationDays, password } = req.body || {};
+    const { name, pengelola, active, durationDays, password, dailyQuota } = req.body || {};
     if (name !== undefined) u.name = String(name).trim() || u.username;
     if (pengelola !== undefined) u.pengelola = String(pengelola).trim();
     if (active !== undefined) u.active = Boolean(active);
+    if (dailyQuota !== undefined) u.dailyQuota = Math.max(0, Math.min(100000, parseInt(dailyQuota, 10) || 0));
     if (durationDays !== undefined) {
       const { expiresAt, durationLabel } = computeExpiry(durationDays);
       u.expiresAt = expiresAt;
@@ -841,6 +880,79 @@ app.put('/api/users/:id', requireAdmin, (req, res) => {
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin Full Backup & Restore (all operator accounts, operator workspaces, admin data, templates, settings, device locks)
+app.get('/api/admin/backup', requireAdmin, (req, res) => {
+  try {
+    const operatorData = {};
+    for (const file of readdirSync(DATA_DIR)) {
+      const m = file.match(/^data_(op_[a-zA-Z0-9_-]+)\.json$/);
+      if (m) {
+        try {
+          operatorData[m[1]] = JSON.parse(readFileSync(join(DATA_DIR, file), 'utf8'));
+        } catch (_) {}
+      }
+    }
+    const backup = {
+      version: 1,
+      app: 'Remindo Tools',
+      exportedAt: new Date().toISOString(),
+      users: loadUsers(),
+      adminData: loadData(),
+      operatorData,
+      deviceLocks: loadDeviceLocks(),
+      sendLogs: loadLogs()
+    };
+    const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="remindo-backup-${stamp}.json"`);
+    res.send(JSON.stringify(backup, null, 2));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/restore', requireAdmin, (req, res) => {
+  try {
+    let payload = null;
+    if (req.files && req.files.file) {
+      payload = JSON.parse(req.files.file.data.toString('utf8'));
+    } else if (req.body && typeof req.body === 'object' && req.body.version) {
+      payload = req.body;
+    }
+    if (!payload || payload.version !== 1 || !Array.isArray(payload.users) || typeof payload.adminData !== 'object') {
+      return res.status(400).json({ error: 'Format file backup tidak valid' });
+    }
+    saveUsers(payload.users);
+    saveData({ ...getDefaultData(), ...payload.adminData });
+    let restoredOperators = 0;
+    if (payload.operatorData && typeof payload.operatorData === 'object') {
+      for (const [key, val] of Object.entries(payload.operatorData)) {
+        if (/^op_[a-zA-Z0-9_-]+$/.test(key) && val && typeof val === 'object') {
+          atomicWriteJson(join(DATA_DIR, `data_${key}.json`), val);
+          restoredOperators++;
+        }
+      }
+    }
+    if (payload.deviceLocks && typeof payload.deviceLocks === 'object') {
+      saveDeviceLocks(payload.deviceLocks);
+    }
+    if (Array.isArray(payload.sendLogs)) {
+      saveLogs(payload.sendLogs);
+    }
+    loadTemplates();
+    loadSettings();
+    addLog(`♻️ Restore backup berhasil (${payload.users.length} akun operator, ${restoredOperators} data ruang kerja)`, 'success');
+    res.json({
+      success: true,
+      restoredUsers: payload.users.length,
+      restoredOperators,
+      message: `Restore berhasil: ${payload.users.length} akun operator & seluruh data dipulihkan`
+    });
+  } catch (err) {
+    res.status(400).json({ error: 'Gagal membaca file backup: ' + err.message });
   }
 });
 
@@ -1008,6 +1120,13 @@ app.post('/api/send-message', async (req, res) => {
     let success = false;
 
     const sk = getSessionKey(req.authUser);
+    // Auto-wake idle-sleeping WhatsApp session seamlessly if saved creds exist
+    if (!waService.isConnected(sk) && waService.hasSavedCreds(sk)) {
+      waService.initWhatsApp(sk).catch(() => {});
+      for (let w = 0; w < 8 && !waService.isConnected(sk); w++) {
+        await new Promise(r => setTimeout(r, 500));
+      }
+    }
     if (waService.isConnected(sk)) {
       try {
         success = await waService.sendMessage(sk, customer.phone, message);
@@ -1681,6 +1800,23 @@ app.post('/api/send-message-direct', async (req, res) => {
       return res.status(400).json({ error: 'Phone and message/image required', success: false });
     }
 
+    // Enforce per-operator daily message quota (0 = unlimited)
+    if (req.authUser && req.authUser.role === 'operator') {
+      const opRec = loadUsers().find(u => u.id === req.authUser.id);
+      const quota = Math.max(0, parseInt(opRec?.dailyQuota, 10) || 0);
+      if (quota > 0) {
+        const sentToday = countSentTodayForUser(req.authUser);
+        if (sentToday >= quota) {
+          addUserLog(req.authUser, `⛔ Kuota harian tercapai (${sentToday}/${quota})`, 'warning');
+          return res.status(429).json({
+            success: false,
+            status: 'quota_exceeded',
+            error: `Kuota kirim harian tercapai (${sentToday}/${quota} pesan)`
+          });
+        }
+      }
+    }
+
     const cleanPhone = waService.formatPhone(phone);
     const curSettings = loadUserSettings(req.authUser);
     const guardOn = curSettings.duplicateGuard !== false && !allowDuplicate;
@@ -1722,6 +1858,13 @@ app.post('/api/send-message-direct', async (req, res) => {
     let notRegistered = false;
     
     const sk = getSessionKey(req.authUser);
+    // Auto-wake idle-sleeping WhatsApp session seamlessly if saved creds exist
+    if (!waService.isConnected(sk) && waService.hasSavedCreds(sk)) {
+      waService.initWhatsApp(sk).catch(() => {});
+      for (let w = 0; w < 8 && !waService.isConnected(sk); w++) {
+        await new Promise(r => setTimeout(r, 500));
+      }
+    }
     if (waService.isConnected(sk)) {
       try {
         addUserLog(req.authUser, `Cek keaktifan nomor ${phone}...`, 'info', name);

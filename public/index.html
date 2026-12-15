@@ -251,14 +251,17 @@
     <div class="panel-top">
       <div class="panel-title"><i class="fas fa-users-gear"></i> Manajemen Akun Operator</div>
       <div class="toolbar">
+        <button class="btn btn-ghost btn-sm" onclick="downloadBackup()" title="Download backup semua akun & data (.json)"><i class="fas fa-download" style="color:var(--primary)"></i> Backup Data</button>
+        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('fileRestore').click()" title="Pulihkan data dari file backup (.json)"><i class="fas fa-upload" style="color:var(--amber)"></i> Restore Backup</button>
+        <input type="file" id="fileRestore" accept=".json,application/json" style="display:none" onchange="restoreBackup(this)">
         <button class="btn btn-ghost btn-sm" onclick="loadUsers()"><i class="fas fa-arrows-rotate"></i> Refresh</button>
         <button class="btn btn-soft btn-sm" onclick="openBulkUsersModal()"><i class="fas fa-wand-magic-sparkles"></i> Buat Massal (GForm)</button>
         <button class="btn btn-primary btn-sm" onclick="openUserModal()"><i class="fas fa-user-plus"></i> Tambah Operator</button>
       </div>
     </div>
-    <div class="hint" style="margin:0 0 12px">Admin Utama diatur lewat file <code>.env</code> (akses penuh). Akun <b>Operator</b> dapat diatur batas masa aktifnya (1 hari, 2 hari, 30 hari, atau Lifetime) serta dibatasi hanya melihat data pengelola tertentu.</div>
+    <div class="hint" style="margin:0 0 12px">Admin Utama diatur lewat file <code>.env</code> (akses penuh). Setiap <b>Operator</b> memiliki memori data, template, pengaturan, &amp; WhatsApp sendiri (otomatis <i>standby</i> hemat RAM saat idle). Gunakan <b>Backup / Restore</b> untuk migrasi server 1-klik.</div>
     <div class="tbl-wrap"><table class="tbl-fit">
-      <thead><tr><th style="width:16%">Username</th><th style="width:20%">Nama</th><th style="width:20%">Akses Pengelola</th><th style="width:24%">Masa Aktif</th><th style="width:20%">Aksi</th></tr></thead>
+      <thead><tr><th style="width:18%">Akun</th><th style="width:14%">Akses</th><th class="ctr" style="width:20%">WhatsApp &amp; Kirim Hari Ini</th><th class="ctr" style="width:14%">Terakhir Login</th><th class="ctr" style="width:18%">Masa Aktif</th><th class="ctr" style="width:16%">Aksi</th></tr></thead>
       <tbody id="tb-users"></tbody>
     </table></div>
   </div>
@@ -373,6 +376,10 @@
         <input type="number" class="inp" id="uDurDays" min="0" max="3650" value="30" placeholder="0 = Lifetime, atau isi jumlah hari (misal 1, 2, 30)" oninput="syncDurCustom('u')">
         <div class="hint" id="uDurInfo">Isi <b>0</b> untuk <b>Lifetime (Selamanya)</b>, atau masukkan jumlah hari (misal: <code>1</code>, <code>2</code>, <code>30</code>). Saat ini: <b>30 Hari</b>.</div>
       </div>
+      <div class="fgroup"><label>Kuota Kirim WA / Hari</label>
+        <input type="number" class="inp" id="uQuota" min="0" max="100000" value="0" placeholder="0 = Unlimited, misal 200">
+        <div class="hint">Isi <b>0</b> untuk <b>Unlimited</b>, atau batasi jumlah pesan terkirim per hari (misal <code>200</code>).</div>
+      </div>
     </div>
     <div class="modal-f">
       <button class="btn btn-ghost" onclick="closeModal('mUser')">Batal</button>
@@ -418,6 +425,9 @@
       <div class="fgroup"><label>Masa Aktif Semua Akun (Hari)</label>
         <input type="number" class="inp" id="buDurDays" min="0" max="3650" value="30" placeholder="0 = Lifetime, atau isi jumlah hari (misal 1, 2, 30)" oninput="syncDurCustom('bu')">
         <div class="hint" id="buDurInfo">Isi <b>0</b> untuk <b>Lifetime (Selamanya)</b>, atau masukkan jumlah hari (misal: <code>1</code>, <code>2</code>, <code>30</code>). Saat ini: <b>30 Hari</b>.</div>
+      </div>
+      <div class="fgroup"><label>Kuota Kirim WA / Hari (Opsional)</label>
+        <input type="number" class="inp" id="buQuota" min="0" max="100000" value="0" placeholder="0 = Unlimited">
       </div>
       <div id="buResultWrap" style="display:none">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
@@ -1200,19 +1210,52 @@ async function loadUsers(){
     renderUsers();
   }catch(e){toast('Gagal memuat akun operator',false);}
 }
+function fmtWaBadge(s){
+  if(s==='connected')return'<span class="badge b-green">WA Online</span>';
+  if(s==='sleeping')return'<span class="badge b-cyan" title="Auth tersimpan, otomatis aktif saat dipakai">Standby</span>';
+  if(s==='qr_ready'||s==='connecting')return'<span class="badge b-amber">Menunggu QR</span>';
+  return'<span class="badge b-red">Offline</span>';
+}
+function fmtLastLogin(iso){
+  if(!iso)return'<span class="muted">Belum pernah</span>';
+  const d=new Date(iso);
+  return d.toLocaleDateString('id-ID',{day:'2-digit',month:'short'})+' '+d.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+}
 function renderUsers(){
   const tb=$('tb-users');if(!tb)return;
-  if(!usersCache.length){tb.innerHTML=`<tr><td colspan="5"><div class="empty"><i class="fas fa-users-slash"></i>Belum ada akun operator. Klik <b>Tambah Operator</b> atau <b>Buat Massal</b>.</div></td></tr>`;return;}
-  tb.innerHTML=usersCache.map(u=>`<tr>
-    <td><b>${esc(u.username)}</b></td>
-    <td>${esc(u.name)}</td>
-    <td class="ctr">${u.pengelola?`<span class="badge b-purple">${esc(u.pengelola)}</span>`:'<span class="muted">Semua Pengelola</span>'}</td>
+  if(!usersCache.length){tb.innerHTML=`<tr><td colspan="6"><div class="empty"><i class="fas fa-users-slash"></i>Belum ada akun operator. Klik <b>Tambah Operator</b> atau <b>Buat Massal</b>.</div></td></tr>`;return;}
+  tb.innerHTML=usersCache.map(u=>{
+    const qLbl=u.dailyQuota>0?`${u.sentToday||0}/${u.dailyQuota}`:`${u.sentToday||0}/∞`;
+    return `<tr>
+    <td><b>${esc(u.username)}</b><div class="muted" style="font-size:11.5px">${esc(u.name)}</div></td>
+    <td class="ctr">${u.pengelola?`<span class="badge b-purple">${esc(u.pengelola)}</span>`:'<span class="muted">Semua</span>'}</td>
+    <td class="ctr">${fmtWaBadge(u.waStatus)} <span class="badge b-purple" title="Pesan terkirim hari ini / kuota harian">${qLbl}</span></td>
+    <td class="ctr muted" style="font-size:12px">${fmtLastLogin(u.lastLoginAt)}</td>
     <td class="ctr">${fmtUserExpiry(u)}</td>
     <td class="ctr" style="white-space:nowrap">
       <button class="btn btn-ghost btn-sm" onclick="editUser('${esc(u.id)}')" title="Edit / Perpanjang"><i class="fas fa-pen"></i></button>
       <button class="btn btn-ghost btn-sm" onclick="toggleUserActive('${esc(u.id)}',${!u.active})" title="${u.active?'Nonaktifkan':'Aktifkan'}"><i class="fas ${u.active?'fa-ban':'fa-check'}" style="color:${u.active?'var(--amber)':'var(--green)'}"></i></button>
       <button class="btn btn-danger btn-sm" onclick="delUser('${esc(u.id)}','${esc(u.username)}')" title="Hapus"><i class="fas fa-trash"></i></button>
-    </td></tr>`).join('');
+    </td></tr>`;
+  }).join('');
+}
+function downloadBackup(){
+  window.location.href='/api/admin/backup';
+  toast('Mengunduh file backup semua data user...');
+}
+async function restoreBackup(input){
+  const f=input.files[0];if(!f)return;
+  if(!confirm(`Pulihkan seluruh akun operator & data dari "${f.name}"?\nData saat ini akan diganti dengan isi backup.`)){input.value='';return;}
+  toast('Memulihkan backup...');
+  const fd=new FormData();fd.append('file',f);
+  try{
+    const r=await fetch('/api/admin/restore',{method:'POST',body:fd});
+    const j=await r.json();
+    if(!r.ok)throw new Error(j.error||'Gagal restore');
+    toast(j.message||'Restore berhasil');
+    await Promise.all([loadUsers(),loadDB(),loadTemplates(),loadSettings()]);
+  }catch(e){toast('Gagal restore: '+e.message,false);}
+  input.value='';
 }
 function openUserModal(){
   fillPengelolaDropdowns();
@@ -1223,6 +1266,7 @@ function openUserModal(){
   $('uPwHint').textContent='(min. 4 karakter)';
   $('uPengelola').value='';
   $('uDurDays').value='30';
+  if($('uQuota'))$('uQuota').value='0';
   syncDurCustom('u');
   openModal('mUser');
 }
@@ -1236,6 +1280,7 @@ function editUser(id){
   $('uPwHint').textContent='(kosongkan jika tidak ingin mengganti password)';
   $('uPengelola').value=u.pengelola||'';
   $('uDurDays').value=!u.expiresAt?'0':String(Math.max(1,Math.ceil((new Date(u.expiresAt)-Date.now())/86400000)));
+  if($('uQuota'))$('uQuota').value=String(u.dailyQuota||0);
   syncDurCustom('u');
   openModal('mUser');
 }
@@ -1247,14 +1292,15 @@ async function saveUser(){
   const pengelola=$('uPengelola').value;
   const nDur=parseInt($('uDurDays').value.trim(),10);
   const durationDays=(isNaN(nDur)||nDur<=0)?0:nDur;
+  const dailyQuota=Math.max(0,parseInt($('uQuota')?.value||'0',10)||0);
   try{
     if(!id){
       if(!username||!password){toast('Username & password wajib diisi',false);return;}
-      const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,name,password,pengelola,durationDays})});
+      const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,name,password,pengelola,durationDays,dailyQuota})});
       const j=await r.json();if(!r.ok)throw new Error(j.error||'Gagal');
       toast('Akun operator dibuat');
     }else{
-      const payload={name,pengelola,durationDays};
+      const payload={name,pengelola,durationDays,dailyQuota};
       if(password)payload.password=password;
       const r=await fetch('/api/users/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       const j=await r.json();if(!r.ok)throw new Error(j.error||'Gagal');
@@ -1307,7 +1353,8 @@ async function runBulkUsers(){
     passwordMode:$('buPwMode').value,
     fixedPassword:$('buFixedPw').value,
     pengelola:$('buPengelola').value,
-    durationDays
+    durationDays,
+    dailyQuota:Math.max(0,parseInt($('buQuota')?.value||'0',10)||0)
   };
   try{
     const r=await fetch('/api/users/bulk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});

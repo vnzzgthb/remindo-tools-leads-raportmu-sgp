@@ -3,6 +3,7 @@ const { rmSync, existsSync, readdirSync, mkdirSync } = require('fs');
 const pino = require('pino');
 
 const AUTH_BASE_DIR = join(__dirname, 'auth_info_baileys');
+const IDLE_TTL_MS = Math.max(5, parseInt(process.env.WA_IDLE_MINUTES || '30', 10) || 30) * 60 * 1000;
 const logger = pino({ level: 'warn' });
 
 // Per-user isolated WhatsApp sessions: sessionKey -> state
@@ -31,11 +32,48 @@ function getOrCreateState(sessionKey) {
       connectionStatus: 'disconnected',
       isInitializing: false,
       reconnectTimer: null,
-      destroyed: false
+      destroyed: false,
+      lastActivity: Date.now()
     });
   }
-  return sessions.get(key);
+  const st = sessions.get(key);
+  st.lastActivity = Date.now();
+  return st;
 }
+
+function touchSession(sessionKey) {
+  const st = sessions.get(safeKey(sessionKey));
+  if (st) st.lastActivity = Date.now();
+}
+
+function sleepSession(sessionKey) {
+  const key = safeKey(sessionKey);
+  const st = sessions.get(key);
+  if (!st) return false;
+  st.destroyed = true;
+  if (st.reconnectTimer) {
+    clearTimeout(st.reconnectTimer);
+    st.reconnectTimer = null;
+  }
+  if (st.sock) {
+    const s = st.sock;
+    st.sock = null;
+    try { s.end(); } catch (_) {}
+  }
+  sessions.delete(key);
+  console.log(`💤 [${key}] WhatsApp idle >${Math.round(IDLE_TTL_MS / 60000)}m — socket ditutup untuk hemat RAM (auth tetap aman).`);
+  return true;
+}
+
+// Sweep idle WhatsApp sockets every 5 minutes to keep RAM lightweight with many users
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, st] of sessions.entries()) {
+    if (now - (st.lastActivity || 0) > IDLE_TTL_MS) {
+      sleepSession(key);
+    }
+  }
+}, 5 * 60 * 1000).unref();
 
 function clearAuthDir(sessionKey) {
   const dir = getSessionDir(sessionKey);
@@ -189,14 +227,17 @@ async function resetWhatsApp(sessionKey = 'admin') {
 }
 
 function getQRCode(sessionKey = 'admin') {
+  touchSession(sessionKey);
   return sessions.get(safeKey(sessionKey))?.qrCode || null;
 }
 
 function getConnectionStatus(sessionKey = 'admin') {
+  touchSession(sessionKey);
   return sessions.get(safeKey(sessionKey))?.connectionStatus || 'disconnected';
 }
 
 function getMyNumber(sessionKey = 'admin') {
+  touchSession(sessionKey);
   const st = sessions.get(safeKey(sessionKey));
   return st?.sock?.user?.id || null;
 }
@@ -204,6 +245,20 @@ function getMyNumber(sessionKey = 'admin') {
 function isConnected(sessionKey = 'admin') {
   const st = sessions.get(safeKey(sessionKey));
   return Boolean(st && st.connectionStatus === 'connected' && st.sock);
+}
+
+function getSessionSummary(sessionKey = 'admin') {
+  const key = safeKey(sessionKey);
+  const st = sessions.get(key);
+  if (st && st.connectionStatus === 'connected' && st.sock) return 'connected';
+  if (st && st.connectionStatus === 'qr_ready') return 'qr_ready';
+  if (st && st.connectionStatus === 'connecting') return 'connecting';
+  if (hasSavedCreds(key)) return 'sleeping';
+  return 'disconnected';
+}
+
+function getActiveSessionCount() {
+  return sessions.size;
 }
 
 async function checkNumberActive(sessionKey = 'admin', phone) {
@@ -232,6 +287,7 @@ async function checkNumberActive(sessionKey = 'admin', phone) {
 
 async function sendMessage(sessionKey = 'admin', phone, message, media = null, prechecked = null) {
   const key = safeKey(sessionKey);
+  touchSession(key);
   const st = sessions.get(key);
   if (!st || !st.sock || st.connectionStatus !== 'connected') {
     throw new Error(`WhatsApp tidak terhubung. Status: ${st?.connectionStatus || 'disconnected'}`);
@@ -299,11 +355,14 @@ module.exports = {
   initWhatsApp,
   resetWhatsApp,
   disconnectAndClearSession,
+  sleepSession,
   hasSavedCreds,
   formatPhone,
   checkNumberActive,
   getQRCode,
   getConnectionStatus,
+  getSessionSummary,
+  getActiveSessionCount,
   getMyNumber,
   sendMessage,
   isConnected
