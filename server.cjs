@@ -359,6 +359,9 @@ function loadOrCreateSessionSecret() {
 const SESSION_SECRET = loadOrCreateSessionSecret();
 const COOKIE_NAME = 'remindo_session';
 const DEVICE_COOKIE = 'remindo_dev';
+const LOGIN_MAX_FAILS = 5;
+const LOGIN_LOCK_MS = 5 * 60 * 1000; // 5 menit
+const loginAttempts = new Map(); // ip -> { count, resetAt }
 
 function getSessionKey(authUser) {
   if (!authUser || authUser.role === 'admin') return 'admin';
@@ -586,6 +589,14 @@ app.get('/api/auth/status', (req, res) => {
 
 app.post('/api/auth/login', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  const ip = String(req.headers['cf-connecting-ip'] || req.ip || 'unknown').trim();
+  const now = Date.now();
+  const rec = loginAttempts.get(ip);
+  if (rec && now < rec.resetAt && rec.count >= LOGIN_MAX_FAILS) {
+    const waitSec = Math.ceil((rec.resetAt - now) / 1000);
+    return res.status(429).json({ error: `Terlalu banyak percobaan gagal (${LOGIN_MAX_FAILS}x). Coba lagi dalam ${waitSec} detik.` });
+  }
+  if (rec && now >= rec.resetAt) loginAttempts.delete(ip);
 
   const { username, password } = req.body || {};
   const uname = String(username || '').trim();
@@ -623,6 +634,7 @@ app.post('/api/auth/login', async (req, res) => {
   };
 
   if (safeEq(uname, APP_USER) && safeEq(pass, APP_PASS)) {
+    loginAttempts.delete(ip);
     const admin = adminProfile();
     const deviceChanged = await finalizeLogin(admin);
     return res.json({ success: true, user: admin.username, role: 'admin', name: admin.name, expiresAt: null, deviceChanged });
@@ -636,6 +648,7 @@ app.post('/api/auth/login', async (req, res) => {
     if (isUserExpired(op)) {
       return res.status(403).json({ error: 'Masa aktif akun operator sudah berakhir. Hubungi Admin untuk perpanjangan.' });
     }
+    loginAttempts.delete(ip);
     const allUsers = loadUsers();
     const opIdx = allUsers.findIndex(u => u.id === op.id);
     if (opIdx >= 0) {
@@ -647,7 +660,16 @@ app.post('/api/auth/login', async (req, res) => {
     return res.json({ success: true, user: op.username, role: 'operator', name: op.name, expiresAt: op.expiresAt || null, deviceChanged });
   }
 
-  return res.status(401).json({ error: 'Username atau password salah' });
+  const nextCount = (rec && now < rec.resetAt ? rec.count : 0) + 1;
+  if (loginAttempts.size > 1000) {
+    for (const [k, v] of loginAttempts) if (now >= v.resetAt) loginAttempts.delete(k);
+  }
+  loginAttempts.set(ip, { count: nextCount, resetAt: now + LOGIN_LOCK_MS });
+  const remaining = Math.max(0, LOGIN_MAX_FAILS - nextCount);
+  if (remaining === 0) {
+    return res.status(429).json({ error: `Salah password ${LOGIN_MAX_FAILS}x. Akun/IP dikunci sementara selama ${Math.round(LOGIN_LOCK_MS / 60000)} menit.` });
+  }
+  return res.status(401).json({ error: `Username atau password salah (sisa ${remaining} percobaan)` });
 });
 
 app.post('/api/auth/logout', (req, res) => {
