@@ -50,6 +50,11 @@ const SEED_TEMPLATES = {
     name: 'Default Jatuh Tempo Hari Ini',
     category: 'hariini',
     text: 'Halo {nama},\n\nPengingat: angsuran {produk} Anda jatuh tempo HARI INI ({tgl}). Mohon segera lakukan pembayaran agar tidak terkena denda keterlambatan.\n\nTerima kasih.\n\n- Tim Koleksi'
+  },
+  t_broadcast_default: {
+    name: 'Default Broadcast Promo',
+    category: 'broadcast',
+    text: '{Halo|Selamat pagi|Permisi} {nama},\n\nKami ingin menyampaikan informasi penting untuk Anda. Balas pesan ini jika berminat ya.\n\nTerima kasih.'
   }
 };
 
@@ -67,6 +72,7 @@ function ensureSeedTemplates() {
   if (!defaultTemplates.leads) defaultTemplates.leads = 't_leads_default';
   if (!defaultTemplates.jatuhtemro) defaultTemplates.jatuhtemro = 't_jatuhtemro_default';
   if (!defaultTemplates.hariini) defaultTemplates.hariini = 't_hariini_default';
+  if (!defaultTemplates.broadcast) defaultTemplates.broadcast = 't_broadcast_default';
   if (added) saveTemplates();
 }
 
@@ -213,6 +219,7 @@ function loadUserTemplates(authUser) {
   if (!defaults.leads) defaults.leads = 't_leads_default';
   if (!defaults.jatuhtemro) defaults.jatuhtemro = 't_jatuhtemro_default';
   if (!defaults.hariini) defaults.hariini = 't_hariini_default';
+  if (!defaults.broadcast) defaults.broadcast = 't_broadcast_default';
   if (seeded) {
     data.templates = templates;
     data.defaultTemplates = defaults;
@@ -2106,7 +2113,7 @@ app.get('/api/database-stats', (req, res) => {
   }
 });
 
-// Parse Excel/CSV for Broadcast phone numbers (downward or comma-separated)
+// Parse Excel/CSV for Broadcast (auto-detects structured columns like Nama/Tagihan/Custom + plain number lists)
 app.post('/api/parse-broadcast-excel', (req, res) => {
   try {
     if (!req.files || !req.files.file) {
@@ -2115,27 +2122,76 @@ app.post('/api/parse-broadcast-excel', (req, res) => {
     const wb = XLSX.read(req.files.file.data, { type: 'buffer' });
     const seen = new Set();
     const phones = [];
-    for (const sheetName of wb.SheetNames) {
-      const ws = wb.Sheets[sheetName];
-      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
-      for (const row of rows) {
-        if (!Array.isArray(row)) continue;
-        for (const cell of row) {
-          const parts = String(cell ?? '').split(/[\n,;|\s]+/);
-          for (const part of parts) {
-            let digits = part.replace(/\D/g, '');
-            if (digits.length < 9 || digits.length > 15) continue;
-            if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-            else if (digits.startsWith('8')) digits = '62' + digits;
-            if (!seen.has(digits)) {
-              seen.add(digits);
-              phones.push(digits);
+    const parsedRows = [];
+    let columns = [];
+
+    const firstSheet = wb.Sheets[wb.SheetNames[0]];
+    const matrix = firstSheet ? XLSX.utils.sheet_to_json(firstSheet, { header: 1, raw: false, defval: '' }) : [];
+
+    // Try structured table detection (row 0 = text headers, row 1+ = data with a phone column)
+    let structured = false;
+    if (matrix.length >= 2 && Array.isArray(matrix[0])) {
+      const hdrs = matrix[0].map(c => String(c ?? '').trim());
+      const headerLooksText = hdrs.some(h => h && !isLikelyPhone(h) && /[a-zA-Z]/.test(h));
+      if (headerLooksText) {
+        // Find phone column by header name or data match
+        let phoneCol = hdrs.findIndex(h => /\b(no\s*hp|hp|wa|whatsapp|telp|telepon|phone|nomor|no_hp)\b/i.test(h));
+        if (phoneCol < 0) {
+          const sample = matrix.slice(1, Math.min(matrix.length, 21));
+          let bestScore = 0;
+          for (let c = 0; c < hdrs.length; c++) {
+            const score = sample.filter(r => isLikelyPhone(r[c])).length;
+            if (score > bestScore) { bestScore = score; phoneCol = c; }
+          }
+          if (bestScore === 0) phoneCol = -1;
+        }
+        if (phoneCol >= 0) {
+          structured = true;
+          columns = hdrs.map((h, i) => ({ h, i })).filter(x => x.i !== phoneCol && x.h).map(x => x.h);
+          for (let r = 1; r < matrix.length; r++) {
+            const row = matrix[r];
+            if (!Array.isArray(row)) continue;
+            const phone = waService.formatPhone(row[phoneCol]);
+            if (!phone || phone.length < 9 || phone.length > 15) continue;
+            const data = {};
+            for (let c = 0; c < hdrs.length; c++) {
+              if (c !== phoneCol && hdrs[c]) data[hdrs[c]] = String(row[c] ?? '').trim();
+            }
+            if (!seen.has(phone)) {
+              seen.add(phone);
+              phones.push(phone);
+              parsedRows.push({ phone, data });
             }
           }
         }
       }
     }
-    res.json({ success: true, phones, count: phones.length });
+
+    // Fallback: plain list of numbers (downward or comma-separated across all sheets)
+    if (!structured || !phones.length) {
+      for (const sheetName of wb.SheetNames) {
+        const ws = wb.Sheets[sheetName];
+        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+        for (const row of rows) {
+          if (!Array.isArray(row)) continue;
+          for (const cell of row) {
+            const parts = String(cell ?? '').split(/[\n,;|\s]+/);
+            for (const part of parts) {
+              let digits = part.replace(/\D/g, '');
+              if (digits.length < 9 || digits.length > 15) continue;
+              if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+              else if (digits.startsWith('8')) digits = '62' + digits;
+              if (!seen.has(digits)) {
+                seen.add(digits);
+                phones.push(digits);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    res.json({ success: true, phones, count: phones.length, columns, rows: parsedRows });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

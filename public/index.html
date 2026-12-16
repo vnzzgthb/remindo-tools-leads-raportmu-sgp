@@ -107,14 +107,22 @@
     </div>
     <div class="fgroup"><label>Nomor Tujuan (satu per baris, dipisah koma, atau upload Excel)</label>
       <textarea id="bcNumbers" style="min-height:100px" placeholder="6281234567890, 6289876543210&#10;081200000001"></textarea>
-      <div class="hint">Upload Excel: nomor HP tersusun <b>menurun</b> (satu nomor per baris) atau dipisah koma — otomatis dibaca & digabung dengan nomor manual. Format 08xx / 628xx / +62 diterima.</div>
+      <div class="hint">Upload Excel: mendukung <b>daftar nomor saja</b> maupun <b>tabel berkolom custom</b> (misal <code>No HP, Nama, Tagihan, Produk</code>) — kolom otomatis jadi placeholder! Bisa digabung dengan nomor manual.</div>
+      <div id="bcColsBar" style="display:none;margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--surface2);border:1px solid var(--border)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+          <span style="font-size:12px;font-weight:600;color:var(--primary)"><i class="fas fa-table-columns"></i> Kolom Excel Terdeteksi (klik untuk sisipkan ke pesan):</span>
+          <button class="btn btn-ghost btn-sm" type="button" onclick="clearBcExcel()" style="padding:3px 8px;font-size:11px"><i class="fas fa-xmark"></i> Reset Kolom</button>
+        </div>
+        <div id="bcColChips" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+      </div>
     </div>
     <div class="fgroup"><label>Template (opsional)</label>
-      <select class="inp" id="tpl-broadcast" onchange="applyBcTpl()" style="width:100%"><option value="">— Tulis manual / pilih template —</option></select>
+      <select class="inp" id="tpl-broadcast" onchange="applyBcTpl();updateBcPreview()" style="width:100%"><option value="">— Tulis manual / pilih template —</option></select>
     </div>
     <div class="fgroup"><label>Isi Pesan / Caption</label>
-      <textarea id="bcMessage" placeholder="Tulis pesan broadcast..."></textarea>
-      <div class="hint">Placeholder: <code>{nama}</code> — jika nomor dikenali dari database</div>
+      <textarea id="bcMessage" placeholder="Tulis pesan broadcast... (mendukung {nama}, {KolomExcel}, dan spin-text {Halo|Selamat pagi})" oninput="updateBcPreview()"></textarea>
+      <div class="hint">Placeholder: <code>{nama}</code> atau kolom custom dari Excel (cth: <code>{Tagihan}</code>, <code>{Produk}</code>). Mendukung <b>Spin-Text anti-ban</b>: <code>{Halo|Selamat pagi|Permisi}</code></div>
+      <div class="preview" id="bcPreview" style="display:none;margin-top:8px"></div>
     </div>
     <div class="fgroup"><label>Lampiran Gambar / Brosur (Opsional)</label>
       <div class="img-picker">
@@ -786,13 +794,66 @@ async function runBulk(items,label,opts={}){
 function addSLog(text,cls){const d=document.createElement('div');d.className=cls;d.textContent=text;$('sendLog').prepend(d);}
 function cancelBulk(){bulkStop.v=true;toast('Pengiriman dibatalkan',false);}
 
+let bcExcelMap={},bcExcelCols=[];
+function applySpinText(txt){
+  return String(txt||'').replace(/\{([^{}|]+\|[^{}]+)\}/g,(_,opts)=>{
+    const arr=opts.split('|');return arr[Math.floor(Math.random()*arr.length)];
+  });
+}
+function fillBcMsg(msg,phone,fallbackName){
+  let out=String(msg||'');
+  const row=bcExcelMap[phone]||null;
+  let name=fallbackName||'';
+  if(row){
+    const nameKey=Object.keys(row).find(k=>/^(nama|name|nama\s*debitur|pelanggan|customer)$/i.test(k.trim()));
+    if(nameKey&&row[nameKey])name=row[nameKey];
+    Object.entries(row).forEach(([k,v])=>{
+      const re=new RegExp('\\{\\s*'+k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*\\}','gi');
+      out=out.replace(re,String(v??''));
+    });
+  }
+  out=out.replace(/\{nama\}/gi,name);
+  return {name,text:applySpinText(out)};
+}
+function insertBcToken(col){
+  const ta=$('bcMessage');if(!ta)return;
+  const tok=`{${col}}`;
+  const s=ta.selectionStart??ta.value.length,e=ta.selectionEnd??ta.value.length;
+  ta.value=ta.value.slice(0,s)+tok+ta.value.slice(e);
+  ta.focus();ta.setSelectionRange(s+tok.length,s+tok.length);
+  updateBcPreview();
+}
+function clearBcExcel(){
+  bcExcelMap={};bcExcelCols=[];
+  if($('bcColsBar'))$('bcColsBar').style.display='none';
+  if($('bcColChips'))$('bcColChips').innerHTML='';
+  updateBcPreview();
+}
+function updateBcPreview(){
+  const box=$('bcPreview');if(!box)return;
+  const msg=($('bcMessage')?.value||'').trim();
+  const raw=($('bcNumbers')?.value||'').trim();
+  if(!msg||!raw){box.style.display='none';return;}
+  const firstNum=raw.split(/[\n,;]+/).map(s=>normPhone(s)).find(n=>n.length>=9);
+  if(!firstNum){box.style.display='none';return;}
+  const rec=(DB.debitur||[]).find(d=>normPhone(d.CU_HPNO||d.nomor)===firstNum)||(DB.leads||[]).find(l=>normPhone(l['No HP'])===firstNum);
+  const dbName=rec?(rec.nama||rec['Nama Debitur']||''):'';
+  const filled=fillBcMsg(msg,firstNum,dbName);
+  box.style.display='block';
+  box.textContent=`Preview untuk ${filled.name||firstNum} (${firstNum}):\n\n${filled.text}`;
+}
 function sendBroadcast(){
   const raw=$('bcNumbers').value.trim(),msg=$('bcMessage').value.trim(),media=pickedImages.bc;
   if(!raw){toast('Masukkan nomor tujuan',false);return;}
   if(!msg&&!media){toast('Pesan atau gambar tidak boleh kosong',false);return;}
-  const nums=raw.split(/[\n,;]+/).map(s=>s.replace(/\D/g,'')).filter(n=>n.length>=9);
+  const nums=raw.split(/[\n,;]+/).map(s=>normPhone(s)).filter(n=>n.length>=9);
   if(!nums.length){toast('Nomor tidak valid',false);return;}
-  const items=nums.map(n=>{const rec=(DB.debitur||[]).find(d=>String(d.CU_HPNO||d.nomor||'')===n)||(DB.leads||[]).find(l=>String(l['No HP']||'')===n);const name=rec?(rec.nama||rec['Nama Debitur']||''):'';return{phone:n,name,msg:msg.split('{nama}').join(name)};});
+  const items=nums.map(n=>{
+    const rec=(DB.debitur||[]).find(d=>normPhone(d.CU_HPNO||d.nomor)===n)||(DB.leads||[]).find(l=>normPhone(l['No HP'])===n);
+    const dbName=rec?(rec.nama||rec['Nama Debitur']||''):'';
+    const filled=fillBcMsg(msg,n,dbName);
+    return{phone:n,name:filled.name,msg:filled.text};
+  });
   const allowDuplicate=Boolean($('bcAllowDup')?.checked);
   runBulk(items,`broadcast (${items.length} nomor)`,{media,allowDuplicate});
 }
@@ -809,7 +870,18 @@ async function bcParseExcel(input){
     const existing=($('bcNumbers').value||'').split(/[\n,;]+/).map(s=>s.trim()).filter(Boolean);
     const uniq=[...new Set(existing.concat(phones))];
     $('bcNumbers').value=uniq.join(',\n');
-    toast(phones.length+' nomor dimuat dari Excel (total '+uniq.length+')');
+    if(Array.isArray(j.rows)&&j.rows.length){
+      j.rows.forEach(row=>{bcExcelMap[normPhone(row.phone)]=row.data||{};});
+    }
+    if(Array.isArray(j.columns)&&j.columns.length){
+      bcExcelCols=[...new Set(bcExcelCols.concat(j.columns))];
+      $('bcColsBar').style.display='block';
+      $('bcColChips').innerHTML=bcExcelCols.map(c=>`<button type="button" class="btn btn-soft btn-sm" style="padding:3px 9px;font-size:11.5px" onclick="insertBcToken('${esc(c).replace(/'/g,"\\'")}')">+ {${esc(c)}}</button>`).join('');
+      toast(`${phones.length} nomor + ${j.columns.length} kolom custom dimuat!`);
+    }else{
+      toast(phones.length+' nomor dimuat dari Excel (total '+uniq.length+')');
+    }
+    updateBcPreview();
   }catch(e){toast('Gagal baca Excel: '+e.message,false);}
   input.value='';
 }
@@ -853,9 +925,36 @@ function renderRiwayat(){
   $('riwayatInfo').textContent=`${rows.length} pesan`;
 }
 
+function allowedTplCats(){
+  const isOp=AUTH_USER&&AUTH_USER.role==='operator';
+  const lvl=isOp?(AUTH_USER.accessLevel||'full'):'full';
+  if(lvl==='broadcast')return['broadcast'];
+  if(lvl==='collection')return['hariini','jatuhtemro','overdue','sulit','leads'];
+  return['hariini','jatuhtemro','overdue','sulit','leads','broadcast'];
+}
+function syncTemplateAccessUI(){
+  const allowed=allowedTplCats();
+  const flt=$('tplFilterCat');
+  if(flt){
+    [...flt.options].forEach(o=>{
+      if(!o.value)o.hidden=allowed.length===1;
+      else o.hidden=!allowed.includes(o.value);
+    });
+    if(allowed.length===1)flt.value=allowed[0];
+    else if(flt.value&&!allowed.includes(flt.value))flt.value='';
+    flt.style.display=allowed.length===1?'none':'';
+  }
+  const catSel=$('tplCat');
+  if(catSel){
+    [...catSel.options].forEach(o=>{o.hidden=!allowed.includes(o.value);});
+    if(!allowed.includes(catSel.value))catSel.value=allowed[0];
+  }
+  renderTplCards();
+}
 function renderTplCards(){
-  const cat=$('tplFilterCat').value;const grid=$('tgrid');
-  const keys=Object.keys(templates).filter(k=>!cat||templates[k].category===cat);
+  const allowed=allowedTplCats();
+  const cat=$('tplFilterCat')?.value||'';const grid=$('tgrid');
+  const keys=Object.keys(templates).filter(k=>allowed.includes(templates[k].category)&&(!cat||templates[k].category===cat));
   if(!keys.length){grid.innerHTML=`<div class="empty" style="grid-column:1/-1"><i class="fas fa-comment-slash"></i>Belum ada template</div>`;return;}
   const catNames={hariini:'Hari Ini',jatuhtemro:'JT H+3',overdue:'Overdue',sulit:'Sulit Koleksi',leads:'Leads',broadcast:'Broadcast'};
   grid.innerHTML=keys.map(k=>{const t=templates[k];const isDef=Object.values(defaultTemplates).includes(k);return `<div class="tcard">${isDef?'<div class="def-tag">DEFAULT</div>':''}<h4>${esc(t.name)}</h4><span class="badge b-purple">${catNames[t.category]||t.category}</span><div class="tc-text">${esc(t.text)}</div><div class="tc-actions"><button class="btn btn-ghost btn-sm" onclick='editTpl("${k}")'><i class="fas fa-pen"></i> Edit</button><button class="btn btn-soft btn-sm" onclick='setDefTpl("${k}")'><i class="fas fa-star"></i> Default</button><button class="btn btn-danger btn-sm" onclick='delTpl("${k}")'><i class="fas fa-trash"></i></button></div></div>`;}).join('');
@@ -1167,6 +1266,7 @@ function applyRoleUI(u){
   const statsEl=document.querySelector('.stats');
   if(statsEl)statsEl.style.display=(isOp&&lvl==='broadcast')?'none':'';
   if($('rowChangePw'))$('rowChangePw').style.display=isOp?'':'none';
+  syncTemplateAccessUI();
   if(isOp&&(activeTab==='users'||hideTabs.includes(activeTab)))switchTab(lvl==='broadcast'?'broadcast':'hariini');
 }
 async function changeOwnPassword(){
