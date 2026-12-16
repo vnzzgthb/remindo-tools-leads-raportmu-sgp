@@ -338,7 +338,7 @@ app.get('/api/health', (req, res) => {
 const AUTH_ENABLED = String(process.env.AUTH_ENABLED ?? 'true').trim().toLowerCase() !== 'false';
 const APP_USER = String(process.env.APP_USER || 'admin').trim();
 const APP_PASS = String(process.env.APP_PASS || 'remindo123').trim();
-const SESSION_TTL_MIN = Math.max(1, parseInt(process.env.SESSION_TTL_MINUTES || '30', 10) || 30);
+const SESSION_TTL_MIN = Math.max(1, parseInt(process.env.SESSION_TTL_MINUTES || '60', 10) || 60);
 const SESSION_TTL_MS = SESSION_TTL_MIN * 60 * 1000;
 function loadOrCreateSessionSecret() {
   const envSecret = (process.env.SESSION_SECRET || '').trim();

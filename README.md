@@ -199,7 +199,7 @@ Demi privasi, **database asli, akun operator, dan sesi WhatsApp otomatis diabaik
 | `AUTH_ENABLED` | `true` | Aktifkan halaman login (`false` untuk menonaktifkan) |
 | `APP_USER` | `admin` | Username Admin Utama |
 | `APP_PASS` | `remindo123` | Password Admin Utama (**segera ganti!**) |
-| `SESSION_TTL_MINUTES` | `30` | Durasi sesi login sebelum otomatis meminta login ulang |
+| `SESSION_TTL_MINUTES` | `60` | Durasi sesi login (menit) sebelum otomatis meminta login ulang |
 | `CLOUDFLARE_TUNNEL_TOKEN` | *(kosong)* | Token Cloudflare Tunnel (opsional) |
 
 ---
