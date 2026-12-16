@@ -75,11 +75,11 @@ x-casaos:
   main: remindo-tools
   author: vnzzgthb
   category: Productivity
-  hostname: ""
+  hostname: "${APP_HOSTNAME:-}"
   icon: https://raw.githubusercontent.com/vnzzgthb/remindo-tools-leads-raportmu-sgp/main/public/logo.svg
   index: /
-  port_map: "3000"
-  scheme: http
+  port_map: "${APP_PORT_MAP:-3000}"
+  scheme: "${APP_SCHEME:-http}"
   title:
     en_us: Remindo Tools
   tagline:

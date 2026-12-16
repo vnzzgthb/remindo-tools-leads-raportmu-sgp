@@ -94,6 +94,15 @@ git clone https://github.com/vnzzgthb/remindo-tools-leads-raportmu-sgp.git /DATA
 4. Ikon **Remindo Tools** beserta logonya akan muncul di beranda CasaOS dan langsung membuka `http://<IP-CASAOS>:3000` saat diklik.
 
 > **Alternatif lebih cepat di CasaOS (via Terminal saja):** Jalankan `cd /DATA/AppData/remindo-tools && docker compose up -d --build` — container akan langsung jalan dan otomatis terdeteksi di dashboard CasaOS.
+>
+> **Jika CasaOS dibuka lewat Domain (agar klik ikon mengarah ke `https://remindo.domainanda.com`, bukan `localhost:3000`):**
+> - **Lewat file `.env`:** tambahkan 3 baris ini di `.env` lalu `docker compose up -d --force-recreate`:
+>   ```env
+>   APP_SCHEME=https
+>   APP_HOSTNAME=remindo.domainanda.com
+>   APP_PORT_MAP=443
+>   ```
+> - **Atau langsung di CasaOS UI:** klik titik tiga pada ikon **Remindo Tools** → **Settings** → bagian **Web UI**, ubah protokol ke **`https://`**, isi domain **`remindo.domainanda.com`**, kosongkan port (atau isi `443`), lalu klik **Save**.
 
 ---
 
