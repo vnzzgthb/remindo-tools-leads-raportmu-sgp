@@ -2124,16 +2124,30 @@ app.post('/api/parse-broadcast-excel', (req, res) => {
     const phones = [];
     const parsedRows = [];
     let columns = [];
+    let allColumns = [];
+    let detectedPhoneCol = '';
+    const rawRows = [];
 
     const firstSheet = wb.Sheets[wb.SheetNames[0]];
     const matrix = firstSheet ? XLSX.utils.sheet_to_json(firstSheet, { header: 1, raw: false, defval: '' }) : [];
 
-    // Try structured table detection (row 0 = text headers, row 1+ = data with a phone column)
+    // Try structured table detection (row 0 = text headers, row 1+ = data)
     let structured = false;
     if (matrix.length >= 2 && Array.isArray(matrix[0])) {
       const hdrs = matrix[0].map(c => String(c ?? '').trim());
       const headerLooksText = hdrs.some(h => h && !isLikelyPhone(h) && /[a-zA-Z]/.test(h));
       if (headerLooksText) {
+        allColumns = hdrs.filter(Boolean);
+        for (let r = 1; r < matrix.length; r++) {
+          const row = matrix[r];
+          if (!Array.isArray(row) || row.every(c => String(c ?? '').trim() === '')) continue;
+          const obj = {};
+          for (let c = 0; c < hdrs.length; c++) {
+            if (hdrs[c]) obj[hdrs[c]] = String(row[c] ?? '').trim();
+          }
+          rawRows.push(obj);
+        }
+
         // Find phone column by header name or data match
         let phoneCol = hdrs.findIndex(h => /\b(no\s*hp|hp|wa|whatsapp|telp|telepon|phone|nomor|no_hp)\b/i.test(h));
         if (phoneCol < 0) {
@@ -2147,6 +2161,7 @@ app.post('/api/parse-broadcast-excel', (req, res) => {
         }
         if (phoneCol >= 0) {
           structured = true;
+          detectedPhoneCol = hdrs[phoneCol] || '';
           columns = hdrs.map((h, i) => ({ h, i })).filter(x => x.i !== phoneCol && x.h).map(x => x.h);
           for (let r = 1; r < matrix.length; r++) {
             const row = matrix[r];
@@ -2191,7 +2206,7 @@ app.post('/api/parse-broadcast-excel', (req, res) => {
       }
     }
 
-    res.json({ success: true, phones, count: phones.length, columns, rows: parsedRows });
+    res.json({ success: true, phones, count: phones.length, columns, rows: parsedRows, allColumns, detectedPhoneCol, rawRows });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
