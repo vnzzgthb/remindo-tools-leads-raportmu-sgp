@@ -448,7 +448,12 @@ function sanitizeUsername(raw) {
 }
 
 function adminProfile() {
-  return { username: APP_USER, name: 'Admin Utama', role: 'admin', pengelola: '', expiresAt: null, durationLabel: 'Lifetime' };
+  return { username: APP_USER, name: 'Admin Utama', role: 'admin', pengelola: '', accessLevel: 'full', expiresAt: null, durationLabel: 'Lifetime' };
+}
+
+function normAccessLevel(raw) {
+  const v = String(raw || 'full').trim().toLowerCase();
+  return ['full', 'collection', 'broadcast'].includes(v) ? v : 'full';
 }
 
 function makeSessionToken(userObj, deviceId = '') {
@@ -478,6 +483,7 @@ function verifySessionToken(token) {
           name: op.name,
           role: 'operator',
           pengelola: op.pengelola || '',
+          accessLevel: normAccessLevel(op.accessLevel),
           expiresAt: op.expiresAt || null,
           durationLabel: op.durationLabel || 'Lifetime'
         };
@@ -530,6 +536,7 @@ function getAuthUser(req) {
         name: op.name,
         role: 'operator',
         pengelola: op.pengelola || '',
+        accessLevel: normAccessLevel(op.accessLevel),
         expiresAt: op.expiresAt || null,
         durationLabel: op.durationLabel || 'Lifetime'
       };
@@ -581,6 +588,7 @@ app.get('/api/auth/status', (req, res) => {
     name: u?.name || null,
     role: u?.role || null,
     pengelola: u?.pengelola || '',
+    accessLevel: u?.role === 'operator' ? normAccessLevel(u?.accessLevel) : 'full',
     expiresAt: u?.expiresAt || null,
     durationLabel: u?.durationLabel || null,
     ttlMinutes: SESSION_TTL_MIN
@@ -655,9 +663,9 @@ app.post('/api/auth/login', async (req, res) => {
       allUsers[opIdx].lastLoginAt = new Date().toISOString();
       saveUsers(allUsers);
     }
-    const opProfile = { id: op.id, username: op.username, name: op.name, role: 'operator', pengelola: op.pengelola || '', expiresAt: op.expiresAt || null };
+    const opProfile = { id: op.id, username: op.username, name: op.name, role: 'operator', pengelola: op.pengelola || '', accessLevel: normAccessLevel(op.accessLevel), expiresAt: op.expiresAt || null };
     const deviceChanged = await finalizeLogin(opProfile);
-    return res.json({ success: true, user: op.username, role: 'operator', name: op.name, expiresAt: op.expiresAt || null, deviceChanged });
+    return res.json({ success: true, user: op.username, role: 'operator', name: op.name, accessLevel: opProfile.accessLevel, expiresAt: op.expiresAt || null, deviceChanged });
   }
 
   const nextCount = (rec && now < rec.resetAt ? rec.count : 0) + 1;
@@ -743,6 +751,7 @@ app.get('/api/users', requireAdmin, (req, res) => {
       username: u.username,
       name: u.name,
       pengelola: u.pengelola || '',
+      accessLevel: normAccessLevel(u.accessLevel),
       active: u.active !== false,
       durationLabel: u.durationLabel || 'Lifetime',
       expiresAt: u.expiresAt || null,
@@ -759,7 +768,7 @@ app.get('/api/users', requireAdmin, (req, res) => {
 
 app.post('/api/users', requireAdmin, (req, res) => {
   try {
-    const { username, name, password, pengelola, durationDays, dailyQuota } = req.body || {};
+    const { username, name, password, accessLevel, durationDays, dailyQuota } = req.body || {};
     const uname = sanitizeUsername(username);
     if (!uname || !/^[a-z0-9._-]{3,32}$/.test(uname)) {
       return res.status(400).json({ error: 'Username harus 3–32 karakter (huruf, angka, titik, _, -)' });
@@ -776,12 +785,14 @@ app.post('/api/users', requireAdmin, (req, res) => {
     }
     const { expiresAt, durationLabel } = computeExpiry(durationDays);
     const quota = Math.max(0, Math.min(100000, parseInt(dailyQuota, 10) || 0));
+    const accLvl = normAccessLevel(accessLevel);
     const created = {
       id: `op_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
       username: uname,
       name: String(name || uname).trim(),
       passwordHash: hashPassword(password),
-      pengelola: String(pengelola || '').trim(),
+      pengelola: '',
+      accessLevel: accLvl,
       active: true,
       durationLabel,
       expiresAt,
@@ -791,7 +802,7 @@ app.post('/api/users', requireAdmin, (req, res) => {
     };
     users.push(created);
     saveUsers(users);
-    res.json({ success: true, user: { id: created.id, username: created.username, name: created.name, pengelola: created.pengelola, active: true, durationLabel, expiresAt, dailyQuota: quota } });
+    res.json({ success: true, user: { id: created.id, username: created.username, name: created.name, accessLevel: accLvl, active: true, durationLabel, expiresAt, dailyQuota: quota } });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -799,7 +810,7 @@ app.post('/api/users', requireAdmin, (req, res) => {
 
 app.post('/api/users/bulk', requireAdmin, (req, res) => {
   try {
-    const { mode = 'prefix', prefix = 'op', count = 5, startNumber = 1, lines = '', passwordMode = 'random', fixedPassword = '', pengelola = '', durationDays = 30, dailyQuota = 0 } = req.body || {};
+    const { mode = 'prefix', prefix = 'op', count = 5, startNumber = 1, lines = '', passwordMode = 'random', fixedPassword = '', accessLevel = 'full', durationDays = 30, dailyQuota = 0 } = req.body || {};
     if (passwordMode === 'fixed' && (!fixedPassword || String(fixedPassword).length < 4)) {
       return res.status(400).json({ error: 'Password tetap minimal 4 karakter' });
     }
@@ -807,10 +818,11 @@ app.post('/api/users/bulk', requireAdmin, (req, res) => {
     const existing = new Set([APP_USER.toLowerCase(), ...users.map(u => u.username.toLowerCase())]);
     const { expiresAt, durationLabel } = computeExpiry(durationDays);
     const quota = Math.max(0, Math.min(100000, parseInt(dailyQuota, 10) || 0));
+    const defAccLvl = normAccessLevel(accessLevel);
     const created = [];
     const skipped = [];
 
-    const addOperator = (rawUser, rawName, rawPengelola) => {
+    const addOperator = (rawUser, rawName, rawAccess) => {
       const uname = sanitizeUsername(rawUser);
       if (!uname || uname.length < 3 || uname.length > 32) {
         skipped.push({ input: rawUser, reason: 'Username tidak valid (min 3 karakter)' });
@@ -821,12 +833,14 @@ app.post('/api/users/bulk', requireAdmin, (req, res) => {
         return false;
       }
       const plainPw = passwordMode === 'fixed' ? String(fixedPassword) : randomPass(8);
+      const lvl = normAccessLevel(rawAccess || defAccLvl);
       const rec = {
         id: `op_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
         username: uname,
         name: String(rawName || uname).trim(),
         passwordHash: hashPassword(plainPw),
-        pengelola: String(rawPengelola !== undefined ? rawPengelola : pengelola).trim(),
+        pengelola: '',
+        accessLevel: lvl,
         active: true,
         durationLabel,
         expiresAt,
@@ -836,7 +850,7 @@ app.post('/api/users/bulk', requireAdmin, (req, res) => {
       };
       users.push(rec);
       existing.add(uname);
-      created.push({ username: rec.username, name: rec.name, password: plainPw, pengelola: rec.pengelola || 'Semua', durationLabel, expiresAt, dailyQuota: quota });
+      created.push({ username: rec.username, name: rec.name, password: plainPw, accessLevel: lvl, durationLabel, expiresAt, dailyQuota: quota });
       return true;
     };
 
@@ -847,9 +861,9 @@ app.post('/api/users/bulk', requireAdmin, (req, res) => {
       rows.forEach(line => {
         const parts = line.split(/[,\t;]+/).map(s => s.trim()).filter(Boolean);
         if (parts.length === 1) {
-          addOperator(parts[0], parts[0], pengelola);
+          addOperator(parts[0], parts[0], defAccLvl);
         } else {
-          addOperator(parts[0], parts[1] || parts[0], parts[2] !== undefined ? parts[2] : pengelola);
+          addOperator(parts[0], parts[1] || parts[0], parts[2] || defAccLvl);
         }
       });
     } else {
@@ -860,7 +874,7 @@ app.post('/api/users/bulk', requireAdmin, (req, res) => {
       while (created.length < total && guard < total + 500) {
         const candidate = `${base}${num}`;
         if (!existing.has(candidate)) {
-          addOperator(candidate, `${prefix.trim() || 'Operator'} ${num}`, pengelola);
+          addOperator(candidate, `${prefix.trim() || 'Operator'} ${num}`, defAccLvl);
         }
         num++;
         guard++;
@@ -880,9 +894,9 @@ app.put('/api/users/:id', requireAdmin, (req, res) => {
     const idx = users.findIndex(u => u.id === req.params.id);
     if (idx < 0) return res.status(404).json({ error: 'Akun tidak ditemukan' });
     const u = users[idx];
-    const { name, pengelola, active, durationDays, password, dailyQuota } = req.body || {};
+    const { name, accessLevel, active, durationDays, password, dailyQuota } = req.body || {};
     if (name !== undefined) u.name = String(name).trim() || u.username;
-    if (pengelola !== undefined) u.pengelola = String(pengelola).trim();
+    if (accessLevel !== undefined) { u.accessLevel = normAccessLevel(accessLevel); u.pengelola = ''; }
     if (active !== undefined) u.active = Boolean(active);
     if (dailyQuota !== undefined) u.dailyQuota = Math.max(0, Math.min(100000, parseInt(dailyQuota, 10) || 0));
     if (durationDays !== undefined) {
