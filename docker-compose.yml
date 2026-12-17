@@ -17,6 +17,7 @@ services:
       - APP_USER=${APP_USER:-admin}
       - APP_PASS=${APP_PASS:-remindo123}
       - SESSION_TTL_MINUTES=${SESSION_TTL_MINUTES:-60}
+      - WA_IDLE_MINUTES=${WA_IDLE_MINUTES:-30}
     volumes:
       - ./Database:/app/Database
       - ./auth_info_baileys:/app/auth_info_baileys

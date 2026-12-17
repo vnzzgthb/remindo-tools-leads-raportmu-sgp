@@ -227,6 +227,7 @@ Demi privasi, **database asli, akun operator, dan sesi WhatsApp otomatis diabaik
 | `APP_USER` | `admin` | Username Admin Utama |
 | `APP_PASS` | `remindo123` | Password Admin Utama (**segera ganti!**) |
 | `SESSION_TTL_MINUTES` | `60` | Durasi sesi login (menit) sebelum otomatis meminta login ulang |
+| `WA_IDLE_MINUTES` | `30` | Hemat RAM: sesi WA idle lebih dari X menit otomatis Standby (bangun otomatis saat dipakai) |
 | `CLOUDFLARE_TUNNEL_TOKEN` | *(kosong)* | Token Cloudflare Tunnel (opsional) |
 
 ---
