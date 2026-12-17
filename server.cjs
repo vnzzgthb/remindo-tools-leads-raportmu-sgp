@@ -627,9 +627,10 @@ app.post('/api/auth/login', async (req, res) => {
   const { username, password } = req.body || {};
   const uname = String(username || '').trim();
   const pass = String(password || '');
-  const ip = String(req.headers['cf-connecting-ip'] || req.ip || 'unknown').trim();
-  // Lockout isolated per username (never locks out the whole server or other users on shared IP/proxy)
-  const lockKey = uname ? `u:${uname.toLowerCase()}` : `ip:${ip}`;
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const ip = String(req.headers['cf-connecting-ip'] || xff || req.ip || 'unknown').trim();
+  // Lockout isolated per (username + client IP): protects against brute-force without locking other users or DoS-locking the real user on another IP
+  const lockKey = uname ? `u:${uname.toLowerCase()}|ip:${ip}` : `ip:${ip}`;
   const now = Date.now();
   const rec = loginAttempts.get(lockKey);
   if (rec && now < rec.resetAt && rec.count >= LOGIN_MAX_FAILS) {
