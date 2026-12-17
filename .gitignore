@@ -3,6 +3,7 @@ node_modules/
 
 # Environment
 .env
+docker-compose.override.yml
 
 # Private Database & Runtime Data (NEVER commit real customer data!)
 Database/*

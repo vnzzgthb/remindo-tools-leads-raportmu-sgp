@@ -23,6 +23,33 @@ Aplikasi web self-hosted untuk tim penagihan & sales: membaca database Excel deb
 
 > Login awal setelah install: **Username:** `admin` · **Password:** `remindo123` (segera ubah di file `.env` atau environment container).
 
+### 0. VPS Produksi — Rekomendasi Utama (Docker + Traefik + Cloudflare)
+
+Paling stabil, ringan, dan cocok untuk jualan multi-user publik di VPS Ubuntu 24.04 / Debian 12. Cukup jalankan **1 perintah ini** (ganti `rmd.domainanda.com` dengan subdomain Anda):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/vnzzgthb/remindo-tools-leads-raportmu-sgp/main/install-vps-traefik.sh | bash -s rmd.domainanda.com
+```
+
+Script otomatis menginstall Docker (jika belum ada), memakai Traefik bawaan VPS atau menjalankan Traefik v3 baru secara otomatis, membuat `docker-compose.override.yml` ke network `traefik_default`, lalu membangun & menyalakan `remindo-tools`.
+
+**Langkah setelah install selesai (30 detik):**
+1. **Ubah password Admin di `.env`:**
+   ```bash
+   nano ~/remindo-tools/.env   # ubah APP_PASS, lalu simpan
+   cd ~/remindo-tools && docker compose up -d --force-recreate
+   ```
+2. **Atur Cloudflare (`domainanda.com`):**
+   - **DNS → Records:** tambah **Type `A`** · **Name `rmd`** · **IPv4 `<IP-VPS>`** · **Proxy: ON (Oranye / Proxied)**.
+   - **SSL/TLS → Overview:** pilih mode **`Flexible`**.
+3. **Kunci Firewall VPS:**
+   ```bash
+   sudo ufw allow OpenSSH && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw enable
+   ```
+4. Buka **`https://rmd.domainanda.com`**.
+
+---
+
 ### 1. Linux / Armbian / Ubuntu / Debian (Otomatis Auto-Start saat Booting)
 
 Cukup jalankan **1 perintah ini** di terminal — otomatis menginstall `git`, `curl`, `Node.js 20 LTS` (jika belum ada), clone repo, `npm install`, menyiapkan `.env` + database contoh, dan mendaftarkan service `systemd` agar otomatis hidup setiap booting:
