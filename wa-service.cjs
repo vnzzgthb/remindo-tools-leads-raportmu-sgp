@@ -1,5 +1,5 @@
 const { join, resolve } = require('path');
-const { rmSync, existsSync, readdirSync, mkdirSync } = require('fs');
+const { rmSync, existsSync, readdirSync, readFileSync, mkdirSync } = require('fs');
 const pino = require('pino');
 
 const AUTH_BASE_DIR = process.env.AUTH_DIR ? resolve(process.env.AUTH_DIR) : join(__dirname, 'auth_info_baileys');
@@ -30,6 +30,7 @@ function getOrCreateState(sessionKey) {
       sock: null,
       qrCode: null,
       connectionStatus: 'disconnected',
+      conflictMessage: null,
       isInitializing: false,
       reconnectTimer: null,
       destroyed: false,
@@ -95,6 +96,38 @@ function formatPhone(phone) {
   return clean;
 }
 
+function extractWaNum(jidOrId) {
+  return String(jidOrId || '').split(':')[0].split('@')[0].replace(/\D/g, '');
+}
+
+// Strict 1-WhatsApp-1-Account guard: check if another account already owns this WhatsApp number
+function findOwnerOfWaNumber(waNum, excludeKey) {
+  if (!waNum) return null;
+  const ex = safeKey(excludeKey);
+  // 1. Check active in-memory sessions
+  for (const [k, s] of sessions.entries()) {
+    if (k === ex) continue;
+    const otherNum = extractWaNum(s?.sock?.user?.id);
+    if (otherNum && otherNum === waNum && s.connectionStatus === 'connected') return k;
+  }
+  // 2. Check sleeping/saved sessions on disk
+  try {
+    if (existsSync(AUTH_BASE_DIR)) {
+      for (const entry of readdirSync(AUTH_BASE_DIR)) {
+        if (entry === ex) continue;
+        const credsPath = join(AUTH_BASE_DIR, entry, 'creds.json');
+        if (!existsSync(credsPath)) continue;
+        try {
+          const parsed = JSON.parse(readFileSync(credsPath, 'utf8'));
+          const savedNum = extractWaNum(parsed?.me?.id);
+          if (savedNum && savedNum === waNum) return entry;
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
 async function initWhatsApp(sessionKey = 'admin') {
   const st = getOrCreateState(sessionKey);
   if (st.isInitializing) return st.sock;
@@ -103,6 +136,7 @@ async function initWhatsApp(sessionKey = 'admin') {
   }
   st.isInitializing = true;
   st.destroyed = false;
+  st.conflictMessage = null;
 
   try {
     console.log(`🔄 [${st.key}] Initializing WhatsApp connection...`);
@@ -149,9 +183,24 @@ async function initWhatsApp(sessionKey = 'admin') {
       }
 
       if (connection === 'open') {
+        const myNum = extractWaNum(sock.user?.id);
+        const existingOwner = findOwnerOfWaNumber(myNum, st.key);
+        if (existingOwner) {
+          console.warn(`⛔ [${st.key}] WA number ${myNum} already bound to [${existingOwner}] — disconnecting duplicate!`);
+          st.destroyed = true;
+          st.connectionStatus = 'number_conflict';
+          st.conflictMessage = `Nomor WhatsApp (${myNum}) sudah terhubung di akun lain. Gunakan nomor WhatsApp berbeda (1 akun = 1 WhatsApp).`;
+          st.qrCode = null;
+          st.sock = null;
+          try { await Promise.race([sock.logout(), new Promise(r => setTimeout(r, 2000))]); } catch (_) {}
+          try { sock.end(); } catch (_) {}
+          try { clearAuthDir(st.key); } catch (_) {}
+          return;
+        }
         st.connectionStatus = 'connected';
+        st.conflictMessage = null;
         st.qrCode = null;
-        console.log(`✅ [${st.key}] WhatsApp Connected`);
+        console.log(`✅ [${st.key}] WhatsApp Connected (${myNum})`);
       }
 
       if (connection === 'close') {
@@ -242,6 +291,10 @@ function getQRCode(sessionKey = 'admin') {
 function getConnectionStatus(sessionKey = 'admin') {
   touchSession(sessionKey);
   return sessions.get(safeKey(sessionKey))?.connectionStatus || 'disconnected';
+}
+
+function getConflictMessage(sessionKey = 'admin') {
+  return sessions.get(safeKey(sessionKey))?.conflictMessage || null;
 }
 
 function getMyNumber(sessionKey = 'admin') {
@@ -369,6 +422,7 @@ module.exports = {
   checkNumberActive,
   getQRCode,
   getConnectionStatus,
+  getConflictMessage,
   getSessionSummary,
   getActiveSessionCount,
   getMyNumber,

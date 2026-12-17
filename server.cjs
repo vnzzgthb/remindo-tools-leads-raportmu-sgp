@@ -380,8 +380,40 @@ const SESSION_SECRET = loadOrCreateSessionSecret();
 const COOKIE_NAME = 'remindo_session';
 const DEVICE_COOKIE = 'remindo_dev';
 const LOGIN_MAX_FAILS = 5;
-const LOGIN_LOCK_MS = 5 * 60 * 1000; // 5 menit
-const loginAttempts = new Map(); // ip -> { count, resetAt }
+const LOGIN_LOCK_MS = 5 * 60 * 1000; // 5 menit per (username + IP)
+const LOGIN_SPRAY_MAX = 25;
+const LOGIN_SPRAY_MS = 10 * 60 * 1000; // 10 menit anti-spray per IP
+const loginAttempts = new Map(); // lockKey -> { count, resetAt }
+const revokedTokens = new Map(); // tokenSha256 -> expMs
+
+function hashToken(tok) {
+  return crypto.createHash('sha256').update(String(tok || '')).digest('hex');
+}
+
+function revokeToken(tok) {
+  if (!tok) return;
+  const now = Date.now();
+  if (revokedTokens.size > 2000) {
+    for (const [k, exp] of revokedTokens) if (now > exp) revokedTokens.delete(k);
+  }
+  revokedTokens.set(hashToken(tok), now + SESSION_TTL_MS);
+}
+
+function isTokenRevoked(tok) {
+  if (!tok) return false;
+  const exp = revokedTokens.get(hashToken(tok));
+  if (!exp) return false;
+  if (Date.now() > exp) {
+    revokedTokens.delete(hashToken(tok));
+    return false;
+  }
+  return true;
+}
+
+function getPasswordVersion(role, passwordHashOrEmpty) {
+  const src = role === 'admin' ? APP_PASS : String(passwordHashOrEmpty || '');
+  return crypto.createHash('sha256').update(src).digest('hex').slice(0, 12);
+}
 
 function getSessionKey(authUser) {
   if (!authUser || authUser.role === 'admin') return 'admin';
@@ -476,15 +508,17 @@ function normAccessLevel(raw) {
   return ['full', 'collection', 'broadcast'].includes(v) ? v : 'full';
 }
 
-function makeSessionToken(userObj, deviceId = '') {
+function makeSessionToken(userObj, deviceId = '', pwVer = '') {
   const now = Date.now();
-  const payload = Buffer.from(JSON.stringify({ u: userObj.username, r: userObj.role, dev: deviceId, iat: now, exp: now + SESSION_TTL_MS })).toString('base64url');
+  const v = pwVer || getPasswordVersion(userObj.role, userObj._pwHash);
+  const payload = Buffer.from(JSON.stringify({ u: userObj.username, r: userObj.role, dev: deviceId, v, iat: now, exp: now + SESSION_TTL_MS })).toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
 
 function verifySessionToken(token) {
   if (!token || !token.includes('.')) return null;
+  if (isTokenRevoked(token)) return null;
   const [payload, sig] = token.split('.');
   const expected = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
   if (!safeEq(sig, expected)) return null;
@@ -492,8 +526,12 @@ function verifySessionToken(token) {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!data || !data.exp || Date.now() > data.exp) return null;
     let profile = null;
+    let expectedPwVer = '';
     if (data.r === 'admin') {
-      if (safeEq(data.u, APP_USER)) profile = adminProfile();
+      if (safeEq(data.u, APP_USER)) {
+        profile = adminProfile();
+        expectedPwVer = getPasswordVersion('admin');
+      }
     } else if (data.r === 'operator') {
       const op = loadUsers().find(u => safeEq(u.username.toLowerCase(), String(data.u || '').toLowerCase()));
       if (op && op.active && !isUserExpired(op)) {
@@ -507,9 +545,12 @@ function verifySessionToken(token) {
           expiresAt: op.expiresAt || null,
           durationLabel: op.durationLabel || 'Lifetime'
         };
+        expectedPwVer = getPasswordVersion('operator', op.passwordHash);
       }
     }
     if (!profile) return null;
+    // Invalidate old tokens immediately if password was changed
+    if (data.v && !safeEq(data.v, expectedPwVer)) return null;
     // Enforce single active device per account: if logged in from another device, invalidate old session
     const locks = loadDeviceLocks();
     const lock = locks[getSessionKey(profile)];
@@ -629,15 +670,24 @@ app.post('/api/auth/login', async (req, res) => {
   const pass = String(password || '');
   const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   const ip = String(req.headers['cf-connecting-ip'] || xff || req.ip || 'unknown').trim();
-  // Lockout isolated per (username + client IP): protects against brute-force without locking other users or DoS-locking the real user on another IP
+  // Tier 1: per (username + IP) lockout — max 5 fails locks ONLY that user on that IP
+  // Tier 2: anti-spray per IP — max 25 fails across any usernames blocks brute-force bots
   const lockKey = uname ? `u:${uname.toLowerCase()}|ip:${ip}` : `ip:${ip}`;
+  const sprayKey = `spray:${ip}`;
   const now = Date.now();
   const rec = loginAttempts.get(lockKey);
   if (rec && now < rec.resetAt && rec.count >= LOGIN_MAX_FAILS) {
     const waitSec = Math.ceil((rec.resetAt - now) / 1000);
-    return res.status(429).json({ error: `Akun "${uname || 'ini'}" terlalu banyak percobaan gagal (${LOGIN_MAX_FAILS}x). Coba lagi dalam ${waitSec} detik.` });
+    return res.status(429).json({ error: `Terlalu banyak percobaan gagal (${LOGIN_MAX_FAILS}x). Coba lagi dalam ${waitSec} detik.` });
   }
   if (rec && now >= rec.resetAt) loginAttempts.delete(lockKey);
+
+  const sprayRec = loginAttempts.get(sprayKey);
+  if (sprayRec && now < sprayRec.resetAt && sprayRec.count >= LOGIN_SPRAY_MAX) {
+    const waitSec = Math.ceil((sprayRec.resetAt - now) / 1000);
+    return res.status(429).json({ error: `Terlalu banyak percobaan gagal dari perangkat ini. Coba lagi dalam ${waitSec} detik.` });
+  }
+  if (sprayRec && now >= sprayRec.resetAt) loginAttempts.delete(sprayKey);
 
   const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
   const cookies = parseCookies(req);
@@ -693,24 +743,30 @@ app.post('/api/auth/login', async (req, res) => {
       allUsers[opIdx].lastLoginAt = new Date().toISOString();
       saveUsers(allUsers);
     }
-    const opProfile = { id: op.id, username: op.username, name: op.name, role: 'operator', pengelola: op.pengelola || '', accessLevel: normAccessLevel(op.accessLevel), expiresAt: op.expiresAt || null };
+    const opProfile = { id: op.id, username: op.username, name: op.name, role: 'operator', pengelola: op.pengelola || '', accessLevel: normAccessLevel(op.accessLevel), expiresAt: op.expiresAt || null, _pwHash: op.passwordHash };
     const { deviceChanged, token } = await finalizeLogin(opProfile);
     return res.json({ success: true, user: op.username, role: 'operator', name: op.name, accessLevel: opProfile.accessLevel, expiresAt: op.expiresAt || null, deviceChanged, token });
   }
 
   const nextCount = (rec && now < rec.resetAt ? rec.count : 0) + 1;
+  const nextSpray = (sprayRec && now < sprayRec.resetAt ? sprayRec.count : 0) + 1;
   if (loginAttempts.size > 1000) {
     for (const [k, v] of loginAttempts) if (now >= v.resetAt) loginAttempts.delete(k);
   }
   loginAttempts.set(lockKey, { count: nextCount, resetAt: now + LOGIN_LOCK_MS });
+  loginAttempts.set(sprayKey, { count: nextSpray, resetAt: now + LOGIN_SPRAY_MS });
   const remaining = Math.max(0, LOGIN_MAX_FAILS - nextCount);
   if (remaining === 0) {
-    return res.status(429).json({ error: `Salah password ${LOGIN_MAX_FAILS}x. Akun "${uname || 'ini'}" dikunci sementara selama ${Math.round(LOGIN_LOCK_MS / 60000)} menit.` });
+    return res.status(429).json({ error: `Salah password ${LOGIN_MAX_FAILS}x. Akun ini dikunci sementara selama ${Math.round(LOGIN_LOCK_MS / 60000)} menit.` });
   }
   return res.status(401).json({ error: `Username atau password salah (sisa ${remaining} percobaan)` });
 });
 
 app.post('/api/auth/logout', (req, res) => {
+  const hdrToken = String(req.headers['x-session-token'] || '').trim();
+  const cookies = parseCookies(req);
+  if (hdrToken) revokeToken(hdrToken);
+  else if (cookies[COOKIE_NAME]) revokeToken(cookies[COOKIE_NAME]);
   const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
   const secureAttr = isHttps ? '; Secure' : '';
   res.setHeader('Cache-Control', 'no-store');
@@ -1826,6 +1882,7 @@ app.get('/api/bot-info', (req, res) => {
       botNumber: myNumber || 'Belum login',
       status,
       isConnected,
+      conflictMessage: waService.getConflictMessage(sk),
       sessionOwner: req.authUser?.username || 'admin',
       sessionRole: req.authUser?.role || 'admin',
       timestamp: new Date().toISOString()
