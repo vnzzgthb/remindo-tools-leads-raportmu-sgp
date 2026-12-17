@@ -1237,8 +1237,11 @@ async function renderAnalytics(){
 
 async function refreshWA(showToast){
   try{
-    const r=await fetch('/api/bot-info');const j=await r.json();const dot=$('waDot');
-    if(j.isConnected){dot.className='wa-dot on';$('waDotText').textContent='Terhubung';$('waStatus').textContent='✅ Terhubung';$('waStatus').className='wa-status c';$('waBotNum').textContent='Bot: '+(j.botNumber||'-');$('qrBox').style.display='none';$('qrBox').innerHTML='';if(showToast)toast('WhatsApp terhubung');}
+    const r=await fetch('/api/bot-info',{cache:'no-store'});
+    if(r.status===401){window.location.replace('/login.html');return null;}
+    const j=await r.json();const dot=$('waDot');
+    if(INITIAL_AUTH_USER&&j.sessionOwner&&j.sessionOwner!==INITIAL_AUTH_USER){handleAccountSwitch(j.sessionOwner);return null;}
+    if(j.isConnected){dot.className='wa-dot on';$('waDotText').textContent='Terhubung';$('waStatus').textContent='✅ Terhubung';$('waStatus').className='wa-status c';$('waBotNum').textContent='Akun: '+(j.sessionOwner||'-')+' · Bot: '+(j.botNumber||'-');$('qrBox').style.display='none';$('qrBox').innerHTML='';if(showToast)toast('WhatsApp terhubung');}
     else if(j.status==='qr_ready'){dot.className='wa-dot off';$('waDotText').textContent='Scan QR';$('waStatus').textContent='📱 Scan QR di bawah';$('waStatus').className='wa-status d';$('waBotNum').textContent='';loadQR();}
     else{dot.className='wa-dot off';$('waDotText').textContent='Terputus';$('waStatus').textContent='⏳ '+(j.status||'Tidak terhubung');$('waStatus').className='wa-status d';$('waBotNum').textContent='';$('qrBox').style.display='none';if(showToast)toast('Status: '+(j.status||'terputus'),false);}
     return j;
@@ -1274,10 +1277,20 @@ async function doLogout(){
   try{await fetch('/api/auth/logout',{method:'POST'});}catch(e){}
   window.location.replace('/login.html');
 }
-let AUTH_USER=null,usersCache=[],bulkCredsCache=[],bulkMode='prefix';
+let AUTH_USER=null,INITIAL_AUTH_USER=null,AUTH_RELOADING=false,usersCache=[],bulkCredsCache=[],bulkMode='prefix';
+function handleAccountSwitch(newUser){
+  if(AUTH_RELOADING)return;
+  AUTH_RELOADING=true;
+  alert(`Sesi browser ini berganti akun dari "${INITIAL_AUTH_USER}" ke "${newUser}".\n\nHalaman akan dimuat ulang agar data & WhatsApp tidak tercampur.\nTips: Untuk membuka 2 akun bersamaan di 1 perangkat, gunakan Incognito / browser berbeda.`);
+  window.location.reload();
+}
 function applyRoleUI(u){
   AUTH_USER=u||null;
   if(!u)return;
+  if(u.user){
+    if(!INITIAL_AUTH_USER)INITIAL_AUTH_USER=u.user;
+    else if(u.user!==INITIAL_AUTH_USER){handleAccountSwitch(u.user);return;}
+  }
   const isOp=u.role==='operator';
   document.body.classList.toggle('role-operator',isOp);
   const pill=$('userRolePill');
@@ -1316,7 +1329,7 @@ async function changeOwnPassword(){
   }catch(e){toast('Gagal: '+e.message,false);}
 }
 function checkAuthStatus(){
-  fetch('/api/auth/status').then(r=>r.json()).then(j=>{
+  fetch('/api/auth/status',{cache:'no-store'}).then(r=>r.json()).then(j=>{
     if(j.enabled&&$('btnLogout'))$('btnLogout').style.display='';
     if(j.enabled&&!j.authenticated){window.location.replace('/login.html');return;}
     applyRoleUI(j);

@@ -333,6 +333,11 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (req.path.startsWith('/api/') || req.path === '/' || req.path === '/index.html') {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Vary', 'Cookie');
+  }
   next();
 });
 if (process.env.CORS_ORIGIN) {
@@ -696,8 +701,10 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 app.post('/api/auth/logout', (req, res) => {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const secureAttr = isHttps ? '; Secure' : '';
   res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureAttr}`);
   res.json({ success: true });
 });
 
@@ -1809,6 +1816,7 @@ app.get('/api/bot-info', (req, res) => {
       status,
       isConnected,
       sessionOwner: req.authUser?.username || 'admin',
+      sessionRole: req.authUser?.role || 'admin',
       timestamp: new Date().toISOString()
     });
   } catch (err) {
