@@ -21,10 +21,13 @@ if ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
   $SUDO apt-get install -y git curl ca-certificates
 fi
 
-# 2. Pastikan Docker & Docker Compose terinstall
+# 2. Pastikan Docker & Docker Compose terinstall dan aktif
 if ! command -v docker >/dev/null 2>&1; then
   echo "[INFO] Menginstall Docker..."
   curl -fsSL https://get.docker.com | $SUDO sh
+fi
+if command -v systemctl >/dev/null 2>&1; then
+  $SUDO systemctl enable --now docker >/dev/null 2>&1 || true
 fi
 
 # 3. Tanya domain jika belum diisi lewat argumen / REMINDO_DOMAIN
