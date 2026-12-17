@@ -198,8 +198,16 @@ async function disconnectAndClearSession(sessionKey = 'admin') {
     }
     if (st.sock) {
       const s = st.sock;
+      const wasConnected = st.connectionStatus === 'connected';
       st.sock = null;
-      try { await s.logout(); } catch (_) {}
+      if (wasConnected) {
+        try {
+          await Promise.race([
+            s.logout(),
+            new Promise(resolve => setTimeout(resolve, 2000))
+          ]);
+        } catch (_) {}
+      }
       try { s.end(); } catch (_) {}
     }
     st.qrCode = null;

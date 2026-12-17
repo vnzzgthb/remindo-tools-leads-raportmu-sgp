@@ -1,5 +1,13 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
+
+// Prevent a single WhatsApp socket error from crashing the whole multi-user server
+process.on('unhandledRejection', (reason) => {
+  console.error('⚠️  [unhandledRejection]', reason?.message || reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('⚠️  [uncaughtException]', err?.message || err);
+});
 const crypto = require('crypto');
 const express = require('express');
 const fileUpload = require('express-fileupload');
@@ -1836,7 +1844,7 @@ app.post('/api/clear-messages', (req, res) => {
 // Send message directly (supports optional image attachment & Duplicate Guard)
 app.post('/api/send-message-direct', async (req, res) => {
   try {
-    const { phone, message, name, imageBase64, imageMime, imageName, allowDuplicate } = req.body;
+    const { phone, message, name, imageBase64, imageMime, imageName, allowDuplicate } = req.body || {};
     
     if (!phone || (!message && !imageBase64)) {
       addLog('Validasi gagal', 'error', `Phone: ${phone}, Message: ${message ? 'ada' : 'kosong'}`);
