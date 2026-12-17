@@ -1167,18 +1167,18 @@ app.post('/api/upload-excel', requireAdmin, (req, res) => {
   }
 });
 
-// Get customers
+// Get customers (isolated per account)
 app.get('/api/customers', (req, res) => {
-  const data = loadData();
-  res.json(data.customers);
+  const data = loadUserData(req.authUser);
+  res.json(data.customers || []);
 });
 
-// Send manual message
+// Send manual message (isolated per account)
 app.post('/api/send-message', async (req, res) => {
   try {
     const { customerId, message } = req.body;
-    const data = loadData();
-    const customer = data.customers.find(c => c.id == customerId);
+    const data = loadUserData(req.authUser);
+    const customer = (data.customers || []).find(c => c.id == customerId);
 
     if (!customer) {
       return res.status(404).json({ error: 'Customer not found' });
@@ -1205,6 +1205,7 @@ app.post('/api/send-message', async (req, res) => {
     }
 
     // Log message
+    data.messages = data.messages || [];
     data.messages.push({
       id: Date.now(),
       customerId,
@@ -1214,7 +1215,7 @@ app.post('/api/send-message', async (req, res) => {
       status: sendResult,
       sentAt: new Date().toISOString()
     });
-    saveData(data);
+    saveUserData(req.authUser, data);
 
     // Log to followUpLogs
     followUpLogs.push({
@@ -1229,25 +1230,24 @@ app.post('/api/send-message', async (req, res) => {
     });
 
     res.json({ 
-      success: true, 
+      success: Boolean(success), 
       message: `Message status: ${sendResult}`,
-      phone: customer.phone,
-      success: success
+      phone: customer.phone
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Send bulk messages
+// Send bulk messages (isolated per account)
 app.post('/api/send-bulk', async (req, res) => {
   try {
     const { template, customerIds } = req.body;
-    const data = loadData();
+    const data = loadUserData(req.authUser);
 
     const results = [];
-    for (const id of customerIds) {
-      const customer = data.customers.find(c => c.id == id);
+    for (const id of (customerIds || [])) {
+      const customer = (data.customers || []).find(c => c.id == id);
       if (!customer) continue;
 
       let success = false;
@@ -1278,15 +1278,14 @@ app.post('/api/send-bulk', async (req, res) => {
       results.push({
         customerId: id,
         customerName: customer.name,
-        success: success,
+        success: Boolean(success),
         message: template,
         phone: customer.phone,
-        timestamp: new Date().toISOString(),
-        success: success
+        timestamp: new Date().toISOString()
       });
     }
 
-    saveData(data);
+    saveUserData(req.authUser, data);
 
     res.json({ 
       success: true, 
@@ -1330,17 +1329,18 @@ app.post('/api/messages/delete', (req, res) => {
   }
 });
 
-// Schedule bill reminder
+// Schedule bill reminder (isolated per account)
 app.post('/api/schedule-bill', (req, res) => {
   try {
     const { customerId, template } = req.body;
-    const data = loadData();
-    const customer = data.customers.find(c => c.id == customerId);
+    const data = loadUserData(req.authUser);
+    const customer = (data.customers || []).find(c => c.id == customerId);
 
     if (!customer) {
       return res.status(404).json({ error: 'Customer not found' });
     }
 
+    data.bills = data.bills || [];
     data.bills.push({
       id: Date.now(),
       customerId,
@@ -1352,7 +1352,7 @@ app.post('/api/schedule-bill', (req, res) => {
       status: 'pending',
       createdAt: new Date().toISOString()
     });
-    saveData(data);
+    saveUserData(req.authUser, data);
 
     res.json({ success: true, bill: data.bills[data.bills.length - 1] });
   } catch (err) {
@@ -1360,10 +1360,10 @@ app.post('/api/schedule-bill', (req, res) => {
   }
 });
 
-// Get bills
+// Get bills (isolated per account)
 app.get('/api/bills', (req, res) => {
-  const data = loadData();
-  res.json(data.bills);
+  const data = loadUserData(req.authUser);
+  res.json(data.bills || []);
 });
 
 // API endpoint to get QR code (isolated per logged-in user)
@@ -1866,7 +1866,7 @@ app.post('/api/send-message-direct', async (req, res) => {
     const { phone, message, name, imageBase64, imageMime, imageName, allowDuplicate } = req.body || {};
     
     if (!phone || (!message && !imageBase64)) {
-      addLog('Validasi gagal', 'error', `Phone: ${phone}, Message: ${message ? 'ada' : 'kosong'}`);
+      addUserLog(req.authUser, 'Validasi gagal', 'error', `Phone: ${phone}, Message: ${message ? 'ada' : 'kosong'}`);
       return res.status(400).json({ error: 'Phone and message/image required', success: false });
     }
 

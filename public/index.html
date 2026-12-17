@@ -1433,9 +1433,16 @@ function renderUsers(){
     </td></tr>`;
   }).join('');
 }
-function downloadBackup(){
-  window.location.href='/api/admin/backup';
+async function downloadBackup(){
   toast('Mengunduh file backup semua data user...');
+  try{
+    const r=await fetch('/api/admin/backup');
+    if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||'Gagal unduh backup');}
+    const blob=await r.blob();
+    const u=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=u;a.download=`remindo-backup-${new Date().toISOString().slice(0,10)}.json`;
+    document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(u);
+  }catch(e){toast('Gagal backup: '+e.message,false);}
 }
 async function restoreBackup(input){
   const f=input.files[0];if(!f)return;

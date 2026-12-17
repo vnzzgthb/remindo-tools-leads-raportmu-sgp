@@ -1,8 +1,8 @@
-const { join } = require('path');
+const { join, resolve } = require('path');
 const { rmSync, existsSync, readdirSync, mkdirSync } = require('fs');
 const pino = require('pino');
 
-const AUTH_BASE_DIR = join(__dirname, 'auth_info_baileys');
+const AUTH_BASE_DIR = process.env.AUTH_DIR ? resolve(process.env.AUTH_DIR) : join(__dirname, 'auth_info_baileys');
 const IDLE_TTL_MS = Math.max(5, parseInt(process.env.WA_IDLE_MINUTES || '30', 10) || 30) * 60 * 1000;
 const logger = pino({ level: 'warn' });
 
