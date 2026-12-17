@@ -204,8 +204,10 @@ function toggleTheme(){
     document.documentElement.classList.add('dark');
     document.getElementById('themeIcon').className = 'fas fa-sun';
   }
-  fetch('/api/auth/status').then(r => r.json()).then(j => {
-    if (!j.enabled || j.authenticated) window.location.replace('/');
+  const tabTok = sessionStorage.getItem('remindo_tab_token');
+  const hdrs = tabTok ? { 'X-Session-Token': tabTok } : {};
+  fetch('/api/auth/status', { headers: hdrs, cache: 'no-store' }).then(r => r.json()).then(j => {
+    if (!j.enabled || (tabTok && j.authenticated)) window.location.replace('/');
   }).catch(() => {});
 })();
 
@@ -236,6 +238,7 @@ async function doLogin(e){
     });
     const j = await res.json();
     if (!res.ok || !j.success) throw new Error(j.error || 'Login gagal');
+    if (j.token) sessionStorage.setItem('remindo_tab_token', j.token);
     window.location.replace('/');
   } catch (ex) {
     errMsg.textContent = ex.message || 'Username atau password salah';

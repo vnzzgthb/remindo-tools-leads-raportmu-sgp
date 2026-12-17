@@ -471,6 +471,24 @@
 <div class="toast" id="toast"><i class="fas fa-circle-info"></i><span id="toastMsg"></span></div>
 
 <script>
+// Per-tab isolated auth token: allows different accounts & WhatsApp sessions in separate tabs of the same browser
+(function(){
+  const origFetch = window.fetch.bind(window);
+  window.fetch = function(input, init){
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    if (url.startsWith('/api/') && !url.startsWith('/api/auth/login')) {
+      const tok = sessionStorage.getItem('remindo_tab_token');
+      const opts = Object.assign({ cache: 'no-store' }, init || {});
+      if (tok) {
+        const h = new Headers(opts.headers || (typeof input !== 'string' && input && input.headers) || undefined);
+        if (!h.has('X-Session-Token')) h.set('X-Session-Token', tok);
+        opts.headers = h;
+      }
+      return origFetch(input, opts);
+    }
+    return origFetch(input, init);
+  };
+})();
 let DB={debitur:[],leads:[]},templates={},defaultTemplates={};
 let selected={hariini:new Set(),jatuhtemro:new Set(),overdue:new Set(),sulit:new Set(),leads:new Set()};
 let pages={hariini:1,jatuhtemro:1,overdue:1,sulit:1,leads:1};
@@ -478,7 +496,17 @@ let activeTab='hariini',settings={messageDelay:3,duplicateGuard:true},messagesCa
 let pickedImages={bc:null,compose:null};
 function normPhone(p){let c=String(p||'').replace(/\D/g,'');if(!c)return'';if(c.startsWith('0'))c='62'+c.slice(1);else if(c.startsWith('8'))c='62'+c;return c;}
 function sentTodaySet(){const tk=new Date().toLocaleDateString('en-CA');const s=new Set();(messagesCache||[]).forEach(m=>{if(m.status==='sent'&&m.sentAt&&new Date(m.sentAt).toLocaleDateString('en-CA')===tk){const k=normPhone(m.phone);if(k)s.add(k);}});return s;}
-function exportExcel(tab){toast('Menyiapkan file Excel...');window.location.href='/api/export-excel?tab='+encodeURIComponent(tab||'all');}
+async function exportExcel(tab){
+  toast('Menyiapkan file Excel...');
+  try{
+    const r=await fetch('/api/export-excel?tab='+encodeURIComponent(tab||'all'));
+    if(!r.ok)throw new Error('Gagal export');
+    const blob=await r.blob();
+    const u=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=u;a.download=`remindo-${tab||'all'}.xlsx`;
+    document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(u);
+  }catch(e){toast('Gagal export: '+e.message,false);}
+}
 function pickImage(input,scope){
   const f=input.files[0];if(!f)return;
   if(!f.type.startsWith('image/')){toast('File harus berupa gambar (JPG/PNG/WebP)',false);input.value='';return;}
@@ -1237,13 +1265,14 @@ async function renderAnalytics(){
 
 async function refreshWA(showToast){
   try{
-    const r=await fetch('/api/bot-info',{cache:'no-store'});
-    if(r.status===401){window.location.replace('/login.html');return null;}
+    const wantStart=(activeTab==='wa'||Boolean(showToast))?'?start=1':'';
+    const r=await fetch('/api/bot-info'+wantStart,{cache:'no-store'});
+    if(r.status===401){sessionStorage.removeItem('remindo_tab_token');window.location.replace('/login.html');return null;}
     const j=await r.json();const dot=$('waDot');
     if(INITIAL_AUTH_USER&&j.sessionOwner&&j.sessionOwner!==INITIAL_AUTH_USER){handleAccountSwitch(j.sessionOwner);return null;}
     if(j.isConnected){dot.className='wa-dot on';$('waDotText').textContent='Terhubung';$('waStatus').textContent='✅ Terhubung';$('waStatus').className='wa-status c';$('waBotNum').textContent='Akun: '+(j.sessionOwner||'-')+' · Bot: '+(j.botNumber||'-');$('qrBox').style.display='none';$('qrBox').innerHTML='';if(showToast)toast('WhatsApp terhubung');}
-    else if(j.status==='qr_ready'){dot.className='wa-dot off';$('waDotText').textContent='Scan QR';$('waStatus').textContent='📱 Scan QR di bawah';$('waStatus').className='wa-status d';$('waBotNum').textContent='';loadQR();}
-    else{dot.className='wa-dot off';$('waDotText').textContent='Terputus';$('waStatus').textContent='⏳ '+(j.status||'Tidak terhubung');$('waStatus').className='wa-status d';$('waBotNum').textContent='';$('qrBox').style.display='none';if(showToast)toast('Status: '+(j.status||'terputus'),false);}
+    else if(j.status==='qr_ready'){dot.className='wa-dot off';$('waDotText').textContent='Scan QR';$('waStatus').textContent='📱 Scan QR di bawah (Akun: '+(j.sessionOwner||'-')+')';$('waStatus').className='wa-status d';$('waBotNum').textContent='';loadQR();}
+    else{dot.className='wa-dot off';$('waDotText').textContent=(activeTab==='wa'?'Menyiapkan QR':'Terputus');$('waStatus').textContent=activeTab==='wa'?'⏳ Menyiapkan QR WhatsApp untuk '+(j.sessionOwner||'-')+'...':'⏳ '+(j.status||'Tidak terhubung');$('waStatus').className='wa-status d';$('waBotNum').textContent='';$('qrBox').style.display='none';if(showToast)toast('Status: '+(j.status||'menyiapkan QR'),false);}
     return j;
   }catch(e){$('waStatus').textContent='❌ Server tidak merespons';if(showToast)toast('Server tidak merespons',false);return null;}
 }
@@ -1274,6 +1303,7 @@ async function clearDatabase(){
 }
 async function doLogout(){
   if(!confirm('Keluar dari Remindo Tools?'))return;
+  sessionStorage.removeItem('remindo_tab_token');
   try{await fetch('/api/auth/logout',{method:'POST'});}catch(e){}
   window.location.replace('/login.html');
 }
@@ -1331,7 +1361,8 @@ async function changeOwnPassword(){
 function checkAuthStatus(){
   fetch('/api/auth/status',{cache:'no-store'}).then(r=>r.json()).then(j=>{
     if(j.enabled&&$('btnLogout'))$('btnLogout').style.display='';
-    if(j.enabled&&!j.authenticated){window.location.replace('/login.html');return;}
+    if(j.enabled&&!j.authenticated){sessionStorage.removeItem('remindo_tab_token');window.location.replace('/login.html');return;}
+    if(j.tabToken&&!sessionStorage.getItem('remindo_tab_token'))sessionStorage.setItem('remindo_tab_token',j.tabToken);
     applyRoleUI(j);
   }).catch(()=>{});
 }

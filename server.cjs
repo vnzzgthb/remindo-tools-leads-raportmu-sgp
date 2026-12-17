@@ -538,6 +538,10 @@ function parseCookies(req) {
 
 function getAuthUser(req) {
   if (!AUTH_ENABLED) return adminProfile();
+  const hdrToken = String(req.headers['x-session-token'] || '').trim();
+  if (hdrToken) {
+    return verifySessionToken(hdrToken);
+  }
   const cookies = parseCookies(req);
   const fromCookie = verifySessionToken(cookies[COOKIE_NAME]);
   if (fromCookie) return fromCookie;
@@ -601,6 +605,8 @@ function scopeDataForUser(dataStore, authUser) {
 app.get('/api/auth/status', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const u = getAuthUser(req);
+  const hasHdr = Boolean(String(req.headers['x-session-token'] || '').trim());
+  const cookies = parseCookies(req);
   res.json({
     enabled: AUTH_ENABLED,
     authenticated: Boolean(u),
@@ -611,24 +617,27 @@ app.get('/api/auth/status', (req, res) => {
     accessLevel: u?.role === 'operator' ? normAccessLevel(u?.accessLevel) : 'full',
     expiresAt: u?.expiresAt || null,
     durationLabel: u?.durationLabel || null,
-    ttlMinutes: SESSION_TTL_MIN
+    ttlMinutes: SESSION_TTL_MIN,
+    tabToken: (u && !hasHdr && cookies[COOKIE_NAME]) ? cookies[COOKIE_NAME] : undefined
   });
 });
 
 app.post('/api/auth/login', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const ip = String(req.headers['cf-connecting-ip'] || req.ip || 'unknown').trim();
-  const now = Date.now();
-  const rec = loginAttempts.get(ip);
-  if (rec && now < rec.resetAt && rec.count >= LOGIN_MAX_FAILS) {
-    const waitSec = Math.ceil((rec.resetAt - now) / 1000);
-    return res.status(429).json({ error: `Terlalu banyak percobaan gagal (${LOGIN_MAX_FAILS}x). Coba lagi dalam ${waitSec} detik.` });
-  }
-  if (rec && now >= rec.resetAt) loginAttempts.delete(ip);
-
   const { username, password } = req.body || {};
   const uname = String(username || '').trim();
   const pass = String(password || '');
+  const ip = String(req.headers['cf-connecting-ip'] || req.ip || 'unknown').trim();
+  // Lockout isolated per username (never locks out the whole server or other users on shared IP/proxy)
+  const lockKey = uname ? `u:${uname.toLowerCase()}` : `ip:${ip}`;
+  const now = Date.now();
+  const rec = loginAttempts.get(lockKey);
+  if (rec && now < rec.resetAt && rec.count >= LOGIN_MAX_FAILS) {
+    const waitSec = Math.ceil((rec.resetAt - now) / 1000);
+    return res.status(429).json({ error: `Akun "${uname || 'ini'}" terlalu banyak percobaan gagal (${LOGIN_MAX_FAILS}x). Coba lagi dalam ${waitSec} detik.` });
+  }
+  if (rec && now >= rec.resetAt) loginAttempts.delete(lockKey);
+
   const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
   const cookies = parseCookies(req);
   const existingDev = /^[a-f0-9]{32}$/.test(cookies[DEVICE_COOKIE] || '') ? cookies[DEVICE_COOKIE] : '';
@@ -658,14 +667,14 @@ app.post('/api/auth/login', async (req, res) => {
     const sessionCookie = `${COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/${secureAttr}`;
     const devCookie = `${DEVICE_COOKIE}=${deviceId}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${secureAttr}`;
     res.setHeader('Set-Cookie', [sessionCookie, devCookie]);
-    return deviceChanged;
+    return { deviceChanged, token };
   };
 
   if (safeEq(uname, APP_USER) && safeEq(pass, APP_PASS)) {
-    loginAttempts.delete(ip);
+    loginAttempts.delete(lockKey);
     const admin = adminProfile();
-    const deviceChanged = await finalizeLogin(admin);
-    return res.json({ success: true, user: admin.username, role: 'admin', name: admin.name, expiresAt: null, deviceChanged });
+    const { deviceChanged, token } = await finalizeLogin(admin);
+    return res.json({ success: true, user: admin.username, role: 'admin', name: admin.name, expiresAt: null, deviceChanged, token });
   }
 
   const op = loadUsers().find(u => safeEq(u.username.toLowerCase(), uname.toLowerCase()));
@@ -676,7 +685,7 @@ app.post('/api/auth/login', async (req, res) => {
     if (isUserExpired(op)) {
       return res.status(403).json({ error: 'Masa aktif akun operator sudah berakhir. Hubungi Admin untuk perpanjangan.' });
     }
-    loginAttempts.delete(ip);
+    loginAttempts.delete(lockKey);
     const allUsers = loadUsers();
     const opIdx = allUsers.findIndex(u => u.id === op.id);
     if (opIdx >= 0) {
@@ -684,18 +693,18 @@ app.post('/api/auth/login', async (req, res) => {
       saveUsers(allUsers);
     }
     const opProfile = { id: op.id, username: op.username, name: op.name, role: 'operator', pengelola: op.pengelola || '', accessLevel: normAccessLevel(op.accessLevel), expiresAt: op.expiresAt || null };
-    const deviceChanged = await finalizeLogin(opProfile);
-    return res.json({ success: true, user: op.username, role: 'operator', name: op.name, accessLevel: opProfile.accessLevel, expiresAt: op.expiresAt || null, deviceChanged });
+    const { deviceChanged, token } = await finalizeLogin(opProfile);
+    return res.json({ success: true, user: op.username, role: 'operator', name: op.name, accessLevel: opProfile.accessLevel, expiresAt: op.expiresAt || null, deviceChanged, token });
   }
 
   const nextCount = (rec && now < rec.resetAt ? rec.count : 0) + 1;
   if (loginAttempts.size > 1000) {
     for (const [k, v] of loginAttempts) if (now >= v.resetAt) loginAttempts.delete(k);
   }
-  loginAttempts.set(ip, { count: nextCount, resetAt: now + LOGIN_LOCK_MS });
+  loginAttempts.set(lockKey, { count: nextCount, resetAt: now + LOGIN_LOCK_MS });
   const remaining = Math.max(0, LOGIN_MAX_FAILS - nextCount);
   if (remaining === 0) {
-    return res.status(429).json({ error: `Salah password ${LOGIN_MAX_FAILS}x. Akun/IP dikunci sementara selama ${Math.round(LOGIN_LOCK_MS / 60000)} menit.` });
+    return res.status(429).json({ error: `Salah password ${LOGIN_MAX_FAILS}x. Akun "${uname || 'ini'}" dikunci sementara selama ${Math.round(LOGIN_LOCK_MS / 60000)} menit.` });
   }
   return res.status(401).json({ error: `Username atau password salah (sisa ${remaining} percobaan)` });
 });
@@ -730,7 +739,7 @@ app.post('/api/auth/change-password', (req, res) => {
 });
 
 app.get('/login', (req, res) => {
-  if (!AUTH_ENABLED || getAuthUser(req)) return res.redirect('/');
+  if (!AUTH_ENABLED) return res.redirect('/');
   res.sendFile(join(__dirname, 'public', 'login.html'));
 });
 
@@ -1805,7 +1814,8 @@ app.post('/api/settings', (req, res) => {
 app.get('/api/bot-info', (req, res) => {
   try {
     const sk = getSessionKey(req.authUser);
-    if (waService.getConnectionStatus(sk) === 'disconnected' && waService.hasSavedCreds(sk)) {
+    const wantStart = String(req.query.start || '') === '1';
+    if (waService.getConnectionStatus(sk) === 'disconnected' && (wantStart || waService.hasSavedCreds(sk))) {
       waService.initWhatsApp(sk).catch(() => {});
     }
     const myNumber = waService.getMyNumber(sk);
