@@ -17,8 +17,17 @@ fi
 # 1. Pastikan git & curl terinstall
 if ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
   echo "[INFO] Menginstall git & curl..."
-  $SUDO apt-get update -y
-  $SUDO apt-get install -y git curl ca-certificates
+  if command -v apt-get >/dev/null 2>&1; then
+    $SUDO apt-get update -y
+    $SUDO apt-get install -y git curl ca-certificates
+  elif command -v dnf >/dev/null 2>&1; then
+    $SUDO dnf install -y git curl ca-certificates
+  elif command -v yum >/dev/null 2>&1; then
+    $SUDO yum install -y git curl ca-certificates
+  else
+    echo "[ERROR] Package manager tidak dikenali. Install git & curl secara manual."
+    exit 1
+  fi
 fi
 
 # 2. Pastikan Docker & Docker Compose terinstall dan aktif
@@ -77,6 +86,7 @@ if ! $SUDO docker ps --format '{{.Names}}' | grep -qx 'traefik'; then
     --entrypoints.websecure.address=:443
 else
   echo "[OK] Menggunakan container Traefik bawaan VPS."
+  $SUDO docker network connect traefik_default traefik >/dev/null 2>&1 || true
 fi
 
 # 7. Buat docker-compose.override.yml untuk Traefik routing

@@ -35,12 +35,12 @@ if ! command -v curl >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
   fi
 fi
 
-# 2. Pastikan Node.js 18+ terinstall (otomatis install Node.js 20 LTS jika belum ada / versi lama)
+# 2. Pastikan Node.js 20+ terinstall (wajib untuk Baileys v7)
 NODE_MAJOR=0
 if command -v node >/dev/null 2>&1; then
   NODE_MAJOR="$(node -v | sed 's/^v//' | cut -d. -f1)"
 fi
-if [ "$NODE_MAJOR" -lt 18 ]; then
+if [ "$NODE_MAJOR" -lt 20 ]; then
   echo "[INFO] Menginstall Node.js 20 LTS..."
   if command -v apt-get >/dev/null 2>&1; then
     curl -fsSL https://deb.nodesource.com/setup_20.x | $SUDO -E bash -
