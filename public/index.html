@@ -1355,7 +1355,7 @@ async function changeOwnPassword(){
   try{
     const r=await fetch('/api/auth/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({currentPassword:cur,newPassword:nw})});
     const j=await r.json();
-    if(j.success)toast('Password berhasil diperbarui');
+    if(j.success){if(j.token)sessionStorage.setItem('remindo_tab_token',j.token);toast('Password berhasil diperbarui');}
     else toast(j.error||'Gagal mengubah password',false);
   }catch(e){toast('Gagal: '+e.message,false);}
 }

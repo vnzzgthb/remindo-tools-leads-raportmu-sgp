@@ -646,8 +646,16 @@ function scopeDataForUser(dataStore, authUser) {
 app.get('/api/auth/status', (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const u = getAuthUser(req);
-  const hasHdr = Boolean(String(req.headers['x-session-token'] || '').trim());
+  const hdrToken = String(req.headers['x-session-token'] || '').trim();
+  const hasHdr = Boolean(hdrToken);
   const cookies = parseCookies(req);
+  // If this tab has a valid X-Session-Token but browser cookie was cleared by another tab's logout,
+  // re-sync the cookie so navigating to "/" never loops back to /login.html
+  if (u && hasHdr && !verifySessionToken(cookies[COOKIE_NAME])) {
+    const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+    const secureAttr = isHttps ? '; Secure' : '';
+    res.setHeader('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(hdrToken)}; HttpOnly; SameSite=Lax; Path=/${secureAttr}`);
+  }
   res.json({
     enabled: AUTH_ENABLED,
     authenticated: Boolean(u),
@@ -790,9 +798,17 @@ app.post('/api/auth/change-password', (req, res) => {
   if (!verifyPassword(String(currentPassword || ''), users[idx].passwordHash)) {
     return res.status(400).json({ error: 'Password lama salah' });
   }
-  users[idx].passwordHash = hashPassword(String(newPassword));
+  const newHash = hashPassword(String(newPassword));
+  users[idx].passwordHash = newHash;
   saveUsers(users);
-  res.json({ success: true, message: 'Password berhasil diperbarui' });
+  // Issue fresh token for THIS tab while immediately invalidating all other old tokens/devices
+  const locks = loadDeviceLocks();
+  const devId = locks[getSessionKey(u)]?.deviceId || '';
+  const newToken = makeSessionToken({ ...u, _pwHash: newHash }, devId);
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const secureAttr = isHttps ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(newToken)}; HttpOnly; SameSite=Lax; Path=/${secureAttr}`);
+  res.json({ success: true, message: 'Password berhasil diperbarui', token: newToken });
 });
 
 app.get('/login', (req, res) => {
